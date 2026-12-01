@@ -16,10 +16,14 @@ Future<void> main() async {
   final sounds = SoundService();
   await sounds.load();
   final catalog = await TemplateCatalog.load();
+  final camera = createCamera();
+  // --dart-define=GESTURE=off turns hand gestures off (no model, no frames).
+  // Null too on Windows (no frame stream) or if the models fail to load.
+  final gestures = await createGestureService(camera);
 
   runApp(
     PhotoboothApp(
-      camera: createCamera(),
+      camera: camera,
       session: session,
       sounds: sounds,
       catalog: catalog,
@@ -31,6 +35,9 @@ Future<void> main() async {
       gifs: createGifService(),
       // --dart-define=DRIVE_SERVER=http://host:8766 turns Drive upload + QR on.
       drive: createDriveUploader(),
+      gestures: gestures,
+      // --dart-define=AUTO_COUNTDOWN=off waits for a palm before each photo.
+      autoCountdown: autoCountdownChoice != 'off',
     ),
   );
 

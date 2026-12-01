@@ -21,6 +21,19 @@ dependencies:
   wakelock_plus: ^1.8.2
   image: ^4.13.1
   qr_flutter: ^4.1.0
+  hand_detection: ^4.3.2
+
+# Native build options for OpenCV (pulled in by hand_detection).
+# `imgcodecs` (image-file decoding) is excluded: the app passes raw camera
+# pixels and never calls cv.imdecode (so never use HandDetector.detect or
+# detectFromFilepath). Leaving it out also stops OpenCV's build from linking
+# whatever image libraries the build machine has installed, which can break
+# a universal macOS release build.
+hooks:
+  user_defines:
+    dartcv4:
+      exclude_modules:
+        - imgcodecs
 
 dev_dependencies:
   flutter_test:

@@ -80,9 +80,17 @@ flutter run -d macos     # or: -d windows, or an iPad device id from `flutter de
 
 The app always uses the real camera. If none is found, the camera screen says so.
 
+**The first build on a machine is slow (10–15 min).** The hand-gesture
+package (`hand_detection`) brings in OpenCV, which is downloaded and built natively once. Later
+builds are normal speed. No CocoaPods is needed.
+
+Hand gestures make the Mac release app about **114 MB** (48 MB zipped), up from 44 MB.
+
 **The full guest flow works:**
 1. **Title**
-2. **Camera:** countdown, 4 photos, flash, sounds.
+2. **Camera:** countdown, 4 photos, flash, sounds. **Hand gestures** (macOS and iPad): an
+   open palm held for about 1 s cuts the countdown to 3 s, and a gold ring fills while the
+   palm is held.
 3. **Selection:** pick 2 or 4 photos and a frame, with a live preview.
 4. **Print:** the guest's strip, then Print Photo.
 5. **Share:** the guest's **animated GIF** plays, next to a QR code for their photos. The GIF is
@@ -90,6 +98,19 @@ The app always uses the real camera. If none is found, the camera screen says so
    `animation_*.gif`.
 
 Photos land in the session folder (see below).
+
+**Hand-gesture settings** (build-time `--dart-define`s; fully restart after changing them):
+
+| Setting | Default | Effect |
+|---|---|---|
+| `GESTURE=off` | `on` | No hand model, no camera frame stream: the camera screen works exactly as before. |
+| `AUTO_COUNTDOWN=off` | `on` | The camera screen waits ("Hold up an open hand ✋") and a palm starts a 3 s countdown. Ignored when gestures aren't available, so there's always a countdown. |
+
+Gestures need a camera that streams frames: **macOS and iPad yes, Windows not yet**
+(`camera_windows` has no frame stream). On Windows, and if the hand model fails to load, the
+app runs normally without gestures.
+
+Example: `flutter run -d macos --dart-define=AUTO_COUNTDOWN=off`
 
 ### Event devices (run only)
 
@@ -232,6 +253,24 @@ network. One print PC can serve every booth device, or it can run on the same ma
   Postcard paper and ink.
 
 ---
+
+## Camera
+
+**Which camera the app opens** (decided at launch):
+1. `--dart-define=CAMERA_NAME=…`, if set: the first camera whose name contains it
+   (case-insensitive), e.g. `CAMERA_NAME=Logitech`.
+2. Otherwise **an external camera first** (a USB webcam or HDMI capture dongle).
+3. Then the built-in camera (on iPad: the front camera).
+4. **Software cameras (virtual cameras and camera-to-webcam drivers) are skipped** unless they
+   are the only cameras, or are named with `CAMERA_NAME`.
+
+Every launch logs the choice in the terminal (also in release builds), for example:
+`Camera: 0 Logitech BRIO [external] · 1 Built-in Camera [builtIn] → using 0 Logitech BRIO`.
+Debug builds also show the camera's name in the top-left corner of the camera screen. To list
+a Mac's cameras yourself: `system_profiler SPCameraDataType`.
+
+The app opens the camera **once, at launch**, and keeps it for every guest. Turn the camera
+(and any HDMI source) on **before** starting the app; if it was off, restart the app.
 
 ## Where photos are saved
 

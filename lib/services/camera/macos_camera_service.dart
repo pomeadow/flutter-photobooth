@@ -12,8 +12,9 @@ import 'camera_service.dart';
 /// What [MacosCameraService] needs from the `camera_macos` plugin — a thin
 /// seam so tests don't touch the platform.
 abstract class MacCameraBackend {
-  /// Video devices in system order (what [CameraConfig.index] indexes).
-  Future<List<String>> listVideoDeviceIds();
+  /// Video devices in system order (what [CameraConfig.index] indexes):
+  /// their ids and names.
+  Future<List<({String id, String name})>> listVideoDevices();
 
   /// Starts [deviceId]; returns the preview texture id and frame size.
   Future<({int textureId, Size size})> start(
@@ -23,6 +24,11 @@ abstract class MacCameraBackend {
 
   Future<Uint8List> takeJpeg(PictureResolution resolution);
 
+  /// Starts streaming preview frames (ARGB) to [onFrame].
+  Future<void> startFrames(void Function(PreviewFrame frame) onFrame);
+
+  Future<void> stopFrames();
+
   Future<void> destroy();
 }
 
@@ -30,11 +36,14 @@ class CameraMacosBackend implements MacCameraBackend {
   final MethodChannelCameraMacOS _plugin = MethodChannelCameraMacOS();
 
   @override
-  Future<List<String>> listVideoDeviceIds() async {
+  Future<List<({String id, String name})>> listVideoDevices() async {
     final devices = await _plugin.listDevices(
       deviceType: CameraMacOSDeviceType.video,
     );
-    return [for (final d in devices) d.deviceId];
+    return [
+      for (final d in devices)
+        (id: d.deviceId, name: d.localizedName ?? d.deviceId),
+    ];
   }
 
   @override
@@ -73,6 +82,32 @@ class CameraMacosBackend implements MacCameraBackend {
   }
 
   @override
+  Future<void> startFrames(void Function(PreviewFrame frame) onFrame) =>
+      _plugin.startImageStream(
+        (image) {
+          if (image == null) return;
+          // The camera delivers BGRA, but the plugin redraws each frame into
+          // an alpha-first NSBitmapImageRep, so the bytes are A, R, G, B.
+          // (A pure-red pixel reads 255 255 0 0; the first real run saw
+          // scrambled colours and no hands when this was taken as BGRA.)
+          onFrame(
+            PreviewFrame(
+              width: image.width,
+              height: image.height,
+              bytesPerRow: image.bytesPerRow,
+              bytes: image.bytes,
+              order: PixelOrder.argb,
+            ),
+          );
+        },
+        onError: (dynamic error) =>
+            debugPrint('MacosCameraService: frame stream error: $error'),
+      );
+
+  @override
+  Future<void> stopFrames() => _plugin.stopImageStream();
+
+  @override
   Future<void> destroy() async {
     await _plugin.destroy();
   }
@@ -85,8 +120,8 @@ class CameraMacosBackend implements MacCameraBackend {
 /// it opens at app launch like the other camera services, and shows the
 /// preview with Flutter's [Texture].
 ///
-/// Only [CameraConfig.index] selects the device; Macs report no lens
-/// direction, so [CameraConfig.facing] is ignored.
+/// The device is chosen by [CameraChoice.pick] (external first, by name);
+/// Macs report no lens direction, so [CameraConfig.facing] is ignored.
 class MacosCameraService extends CameraService {
   MacosCameraService({
     this.config = const CameraConfig(),
@@ -114,13 +149,18 @@ class MacosCameraService extends CameraService {
 
   @override
   Future<void> openDevice() async {
-    final ids = await _backend.listVideoDeviceIds();
-    if (ids.isEmpty) throw CameraException('No camera found');
-    final index = config.index;
-    final id = ids[index >= 0 && index < ids.length ? index : 0];
-    final started = await _backend.start(id, _resolution);
+    final listed = await _backend.listVideoDevices();
+    // Macs report no lens direction or built-in flag: names decide.
+    final devices = [for (final d in listed) CameraDevice(name: d.name)];
+    final chosen = CameraChoice.pick(devices, config);
+    reportChoice(devices, chosen);
+    final started = await _backend.start(listed[chosen].id, _resolution);
     _textureId = started.textureId;
     _size = started.size;
+    debugPrint(
+      'MacosCameraService: preview texture ${started.textureId}, '
+      'size ${started.size.width.toInt()}x${started.size.height.toInt()}',
+    );
   }
 
   @override
@@ -134,6 +174,16 @@ class MacosCameraService extends CameraService {
   @override
   Future<CapturedPhoto> takePicture() async =>
       CapturedPhoto(await _backend.takeJpeg(_resolution), extension: 'jpg');
+
+  @override
+  bool get supportsFrames => true;
+
+  @override
+  Future<void> startFrames(void Function(PreviewFrame frame) onFrame) =>
+      _backend.startFrames(onFrame);
+
+  @override
+  Future<void> stopFrames() => _backend.stopFrames();
 
   @override
   Widget buildPreview(BuildContext context) {

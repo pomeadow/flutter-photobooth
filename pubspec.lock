@@ -145,6 +145,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.2.6+5"
+  change_case:
+    dependency: transitive
+    description:
+      name: change_case
+      sha256: e41ef3df58521194ef8d7649928954805aeb08061917cf658322305e61568003
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.2.0"
   characters:
     dependency: transitive
     description:
@@ -209,6 +217,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.7"
+  dartcv4:
+    dependency: transitive
+    description:
+      name: dartcv4
+      sha256: "9fba490d5773d81f21bd609a20d3249f5c3088c59e776ba56df5de3e57670362"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.3.3"
+  data_assets:
+    dependency: transitive
+    description:
+      name: data_assets
+      sha256: "8bfdbf25ec8a0f4b5a3c993042c4ab9996ba354f0b03d40f4e360f3730d71cae"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.20.0"
   dbus:
     dependency: transitive
     description:
@@ -270,6 +294,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "5.0.0"
+  flutter_litert:
+    dependency: transitive
+    description:
+      name: flutter_litert
+      sha256: c4ab50e84dc1b465c8ebe3d82299046d5643706b43c9c825f6ee8ff09d80be55
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.2.0"
   flutter_localizations:
     dependency: transitive
     description: flutter
@@ -293,6 +325,22 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  glob:
+    dependency: transitive
+    description:
+      name: glob
+      sha256: "218aeb56050c714f62a3182775320dfa04602b55074873e24e31bbd39bda96fb"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.2.0"
+  hand_detection:
+    dependency: "direct main"
+    description:
+      name: hand_detection
+      sha256: "226edfd46cf06ec45b7e38caf8a1ea378f0935c7084f972e03bdd86119bdf214"
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.3.2"
   hooks:
     dependency: transitive
     description:
@@ -437,6 +485,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.19.0"
+  native_toolchain_cmake:
+    dependency: transitive
+    description:
+      name: native_toolchain_cmake
+      sha256: "91b87c07f03aaecf773587a6b245f60a9f975710368c7d3de4d18b222c299fce"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.4.0-beta.3"
   objective_c:
     dependency: transitive
     description:
@@ -445,6 +501,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "9.6.4"
+  opencv_dart:
+    dependency: transitive
+    description:
+      name: opencv_dart
+      sha256: "4fbe847c9d8eb4a3d75d95b57c85c033c21fd3fec2ca33789338e1be558abdd7"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.3.3"
   package_config:
     dependency: transitive
     description:
@@ -581,6 +645,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.0"
+  quiver:
+    dependency: transitive
+    description:
+      name: quiver
+      sha256: ea0b925899e64ecdfbf9c7becb60d5b50e706ade44a85b2363be2a22d88117d2
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.2.2"
   record_use:
     dependency: transitive
     description:
@@ -748,4 +820,4 @@ packages:
     version: "3.1.4"
 sdks:
   dart: ">=3.13.0 <4.0.0"
-  flutter: ">=3.47.0"
+  flutter: ">=3.47.5"

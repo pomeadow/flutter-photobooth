@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_photobooth/screens/camera_screen.dart';
 import 'package:flutter_photobooth/services/camera/camera_service.dart';
+import 'package:flutter_photobooth/services/gesture_service.dart';
 import 'package:flutter_photobooth/services/sound_service.dart';
 import 'package:flutter_photobooth/widgets/badge_label.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +17,8 @@ class TestCamera extends CameraService {
   bool failNext = false;
 
   @override
-  Future<void> openDevice() async {}
+  Future<void> openDevice() async =>
+      reportChoice(const [CameraDevice(name: 'Test Cam')], 0);
 
   @override
   Future<void> closeDevice() async {}
@@ -72,7 +75,13 @@ void main() {
     expect(started, isTrue, reason: 'camera.start() did not finish');
   }
 
-  Future<void> pumpScreen(WidgetTester tester, {bool start = true}) async {
+  Future<void> pumpScreen(
+    WidgetTester tester, {
+    bool start = true,
+    Stream<PalmEvent>? palms,
+    bool autoStart = true,
+    void Function()? onRearm,
+  }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -94,6 +103,8 @@ void main() {
           onPhoto: (photo) async => saved.add(photo.bytes.first),
           onBack: () => backs++,
           onDone: () => done++,
+          palms: palms == null ? null : PalmWatch(palms, rearm: onRearm),
+          autoStart: autoStart,
         ),
       ),
     );
@@ -129,6 +140,16 @@ void main() {
     expect(saved, [1, 2, 3, 4]);
     expect(done, 1);
     expect(camera.shots, 4);
+  });
+
+  testWidgets('debug builds show which camera is in use', (tester) async {
+    await pumpScreen(tester);
+    final caption = find.byKey(const Key('camera-name'));
+    expect(caption, findsOneWidget);
+    expect(
+      find.descendant(of: caption, matching: find.text('Test Cam')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('bells at 4 s left; shutter on capture', (tester) async {
@@ -237,5 +258,171 @@ void main() {
     await seconds(tester, 20);
     expect(backs, 1);
     expect(saved, isEmpty);
+  });
+
+  group('hand gestures', () {
+    late StreamController<PalmEvent> palms;
+    setUp(() => palms = StreamController<PalmEvent>.broadcast());
+    tearDown(() => palms.close());
+
+    /// Stream events arrive in a microtask; the second pump builds the
+    /// frame they changed.
+    Future<void> send(WidgetTester tester, PalmEvent event) async {
+      palms.add(event);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    Future<void> palm(WidgetTester tester) =>
+        send(tester, const PalmTriggered());
+
+    int bells() =>
+        soundLog.where((l) => l == 'multi_sleigh_bells.wav play').length;
+
+    testWidgets('a palm cuts the 10 s countdown to 3 s and starts the bells', (
+      tester,
+    ) async {
+      await pumpScreen(tester, palms: palms.stream);
+      await seconds(tester, 2); // 8 left
+      expect(find.text('8'), findsOneWidget);
+
+      await palm(tester);
+      expect(find.text('3'), findsOneWidget);
+      expect(bells(), 1, reason: 'a 3 s countdown never reaches tick 4');
+
+      await seconds(tester, 3);
+      await settleCapture(tester);
+      expect(saved, [1]);
+      expect(find.text('5'), findsOneWidget, reason: 'auto-start goes on');
+      expect(bells(), 1);
+    });
+
+    testWidgets('bells already playing are not restarted', (tester) async {
+      await pumpScreen(tester, palms: palms.stream);
+      await seconds(tester, 6); // tick 4: bells start
+      expect(bells(), 1);
+      await palm(tester);
+      expect(find.text('3'), findsOneWidget);
+      expect(bells(), 1);
+    });
+
+    testWidgets('at 3 s or less a palm changes nothing', (tester) async {
+      await pumpScreen(tester, palms: palms.stream);
+      await seconds(tester, 8); // 2 left
+      await palm(tester);
+      expect(find.text('2'), findsOneWidget);
+    });
+
+    testWidgets('autoStart off: waits with a hint; a palm starts 3 s', (
+      tester,
+    ) async {
+      await pumpScreen(tester, palms: palms.stream, autoStart: false);
+      await seconds(tester, 15);
+      expect(saved, isEmpty, reason: 'no countdown by itself');
+      expect(find.textContaining('open hand'), findsOneWidget);
+      expect(find.byType(BadgeLabel), findsOneWidget, reason: 'counter only');
+
+      await palm(tester);
+      expect(find.text('3'), findsOneWidget);
+      expect(find.textContaining('open hand'), findsNothing);
+      await seconds(tester, 3);
+      await settleCapture(tester);
+      expect(saved, [1]);
+
+      await seconds(tester, 10);
+      expect(saved, [1], reason: 'waits again for the next photo');
+      expect(find.textContaining('open hand'), findsOneWidget);
+      for (var i = 0; i < 3; i++) {
+        await palm(tester);
+        await seconds(tester, 3);
+        await settleCapture(tester);
+      }
+      expect(saved, [1, 2, 3, 4]);
+      expect(done, 1);
+    });
+
+    testWidgets('re-armed at every new countdown (auto mode)', (tester) async {
+      var rearms = 0;
+      await pumpScreen(tester, palms: palms.stream, onRearm: () => rearms++);
+      expect(rearms, 1, reason: 'first countdown');
+      for (var i = 0; i < 3; i++) {
+        await seconds(tester, i == 0 ? 10 : 5);
+        await settleCapture(tester);
+      }
+      expect(saved, [1, 2, 3]);
+      expect(rearms, 4, reason: 'one per countdown');
+    });
+
+    testWidgets('re-armed while waiting for the next palm (autoStart off)', (
+      tester,
+    ) async {
+      var rearms = 0;
+      await pumpScreen(
+        tester,
+        palms: palms.stream,
+        autoStart: false,
+        onRearm: () => rearms++,
+      );
+      await palm(tester);
+      await seconds(tester, 3);
+      await settleCapture(tester);
+      expect(saved, [1]);
+      expect(rearms, 1, reason: 'after the photo, waiting again');
+    });
+
+    testWidgets('autoStart off without palms still counts down', (
+      tester,
+    ) async {
+      await pumpScreen(tester, autoStart: false);
+      expect(find.text('10'), findsOneWidget);
+    });
+
+    testWidgets('a palm while capturing is ignored', (tester) async {
+      await pumpScreen(tester, palms: palms.stream);
+      await seconds(tester, 10); // capture starts
+      await palm(tester);
+      await settleCapture(tester);
+      expect(saved, [1]);
+      expect(find.text('5'), findsOneWidget, reason: 'normal next countdown');
+    });
+
+    testWidgets('a palm before the camera is ready is ignored', (tester) async {
+      await pumpScreen(
+        tester,
+        start: false,
+        palms: palms.stream,
+        autoStart: false,
+      );
+      await palm(tester);
+      expect(find.text('3'), findsNothing);
+    });
+
+    testWidgets('the ring shows while a palm is held, hides at 0', (
+      tester,
+    ) async {
+      await pumpScreen(tester, palms: palms.stream);
+      expect(find.byKey(const Key('palm-ring')), findsNothing);
+      await send(tester, const PalmProgress(0.5));
+      expect(find.byKey(const Key('palm-ring')), findsOneWidget);
+      final ring = tester.widget<CircularProgressIndicator>(
+        find.byType(CircularProgressIndicator),
+      );
+      expect(ring.value, 0.5);
+      await send(tester, const PalmProgress(0));
+      expect(find.byKey(const Key('palm-ring')), findsNothing);
+    });
+
+    testWidgets('leaving the screen cancels the palm subscription', (
+      tester,
+    ) async {
+      var cancelled = false;
+      final source = StreamController<PalmEvent>(
+        onCancel: () => cancelled = true,
+      );
+      await pumpScreen(tester, palms: source.stream);
+      expect(source.hasListener, isTrue);
+      await tester.pumpWidget(const SizedBox());
+      expect(cancelled, isTrue);
+    });
   });
 }

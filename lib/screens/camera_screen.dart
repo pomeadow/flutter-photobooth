@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/camera/camera_service.dart';
 import '../services/countdown_controller.dart';
+import '../services/gesture_service.dart';
 import '../services/sound_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/badge_label.dart';
@@ -27,6 +29,11 @@ import '../widgets/themed_button.dart';
 ///   photo);
 /// - no blocking event loop — async delays only.
 ///
+/// Hand gestures (step 23, new): with [palms], an open palm held ~1 s cuts
+/// the countdown short to [gestureCountdown] (3 s). With [autoStart] false,
+/// the screen waits for a palm before each photo instead of counting down by
+/// itself. A gold ring fills while the palm is held.
+///
 /// A new [CameraScreen] is built for each visit, so `initState`/`dispose` are
 /// Python's `on_enter`/`on_exit`.
 class CameraScreen extends StatefulWidget {
@@ -42,6 +49,9 @@ class CameraScreen extends StatefulWidget {
     this.nextCountdown = 5,
     this.bellsAt = 4,
     this.showCaptureButton = true,
+    this.palms,
+    this.autoStart = true,
+    this.gestureCountdown = 3,
   });
 
   final CameraService camera;
@@ -63,6 +73,19 @@ class CameraScreen extends StatefulWidget {
   /// Python showed a "Capture" button to shoot without waiting.
   final bool showCaptureButton;
 
+  /// Open-palm events from the gesture service. Null = no gestures (today's
+  /// behaviour). Subscribed for the screen's lifetime, which is what runs the
+  /// camera's frame stream.
+  final PalmWatch? palms;
+
+  /// Count down by itself (10 s, then 5 s). When false, wait for a palm
+  /// before each photo. Ignored (always true) without [palms], so the booth
+  /// can always take photos.
+  final bool autoStart;
+
+  /// The countdown a palm starts or cuts down to.
+  final int gestureCountdown;
+
   @override
   State<CameraScreen> createState() => _CameraScreenState();
 }
@@ -76,6 +99,9 @@ class _CameraScreenState extends State<CameraScreen> {
   );
   final FlashController _flash = FlashController();
 
+  final ValueNotifier<double> _palmProgress = ValueNotifier(0);
+  StreamSubscription<PalmEvent>? _palmSubscription;
+
   int _taken = 0;
   bool _capturing = false;
   bool _done = false;
@@ -83,15 +109,24 @@ class _CameraScreenState extends State<CameraScreen> {
 
   CameraService get _camera => widget.camera;
 
+  bool get _autoStart => widget.autoStart || widget.palms == null;
+
+  /// Waiting for a palm to start the next countdown.
+  bool get _waitingForPalm =>
+      !_autoStart && !_done && !_capturing && !_countdown.isRunning;
+
   @override
   void initState() {
     super.initState();
     _camera.status.addListener(_onCameraStatus);
+    _palmSubscription = widget.palms?.events.listen(_onPalm);
     _onCameraStatus();
   }
 
   @override
   void dispose() {
+    unawaited(_palmSubscription?.cancel());
+    _palmProgress.dispose();
     _camera.status.removeListener(_onCameraStatus);
     _countdown.dispose();
     _flash.dispose();
@@ -103,7 +138,9 @@ class _CameraScreenState extends State<CameraScreen> {
     if (!mounted || _done) return;
     final status = _camera.status.value;
     if (status is CameraReady) {
-      if (!_countdown.isRunning && !_capturing) _startCountdown();
+      if (_autoStart && !_countdown.isRunning && !_capturing) {
+        _startCountdown();
+      }
     } else if (status is CameraError) {
       _countdown.stop();
       unawaited(widget.sounds.stopBells(fade: Duration.zero));
@@ -115,6 +152,43 @@ class _CameraScreenState extends State<CameraScreen> {
     _countdown.start(
       _taken == 0 ? widget.firstCountdown : widget.nextCountdown,
     );
+    widget.palms?.rearm();
+  }
+
+  void _onPalm(PalmEvent event) {
+    if (!mounted) return;
+    switch (event) {
+      case PalmProgress(:final value):
+        _palmProgress.value = _palmUsable ? value : 0;
+      case PalmTriggered():
+        _palmProgress.value = 0;
+        if (_palmUsable) _palmShortcut();
+    }
+  }
+
+  /// A palm can start or shorten a countdown right now.
+  bool get _palmUsable {
+    if (_capturing || _done || !_camera.isReady) return false;
+    final remaining = _countdown.remaining;
+    return !_countdown.isRunning ||
+        (remaining != null && remaining > widget.gestureCountdown);
+  }
+
+  /// Starts the [CameraScreen.gestureCountdown], or cuts the running one down
+  /// to it. The bells play at [CameraScreen.bellsAt] seconds left, which a
+  /// short countdown never reaches, so start them here unless they already
+  /// play.
+  void _palmShortcut() {
+    final remaining = _countdown.remaining;
+    final bellsPlaying =
+        _countdown.isRunning &&
+        remaining != null &&
+        remaining <= widget.bellsAt;
+    setState(() {
+      _notice = null;
+      _countdown.start(widget.gestureCountdown);
+    });
+    if (!bellsPlaying) unawaited(widget.sounds.playBells());
   }
 
   /// Manual Capture button: shoot now, cancelling the countdown.
@@ -159,9 +233,12 @@ class _CameraScreenState extends State<CameraScreen> {
 
       if (_taken >= widget.photosToTake) {
         _done = true;
+        _palmProgress.value = 0;
         widget.onDone();
-      } else {
+      } else if (_autoStart) {
         _startCountdown();
+      } else {
+        widget.palms?.rearm(); // waiting for the next palm
       }
     } finally {
       if (mounted) setState(() => _capturing = false);
@@ -172,7 +249,9 @@ class _CameraScreenState extends State<CameraScreen> {
     if (!mounted) return;
     unawaited(widget.sounds.stopBells(fade: Duration.zero));
     setState(() => _notice = message);
-    if (_camera.isReady) _countdown.start(widget.nextCountdown);
+    // Without auto-start, the guest retries with a palm.
+    if (_autoStart && _camera.isReady) _countdown.start(widget.nextCountdown);
+    widget.palms?.rearm();
   }
 
   void _back() {
@@ -260,6 +339,34 @@ class _CameraScreenState extends State<CameraScreen> {
             child: _camera.buildPreview(context),
           ),
         ),
+        // Debug builds: which camera is in use (guests never see this).
+        if (kDebugMode && _camera.deviceName != null)
+          Positioned(
+            left: 20,
+            top: 20,
+            child: Container(
+              key: const Key('camera-name'),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              color: Colors.black54,
+              child: Text(
+                _camera.deviceName!,
+                style: AppText.label.copyWith(
+                  color: Colors.white,
+                  fontSize: 20,
+                ),
+              ),
+            ),
+          ),
+        Positioned(
+          right: 30,
+          bottom: 30,
+          child: ValueListenableBuilder(
+            valueListenable: _palmProgress,
+            builder: (context, progress, _) => progress <= 0
+                ? const SizedBox.shrink()
+                : _PalmRing(progress: progress),
+          ),
+        ),
         if (_message(status) case final message?)
           Center(
             child: Container(
@@ -284,6 +391,50 @@ class _CameraScreenState extends State<CameraScreen> {
     CameraIdle() || CameraStarting() => 'Starting camera…',
     CameraError(:final message) =>
       'Camera problem — please ask for help\n($message)',
-    CameraReady() => _notice,
+    CameraReady() =>
+      _notice != null && _waitingForPalm
+          ? '$_notice\n$_palmHint'
+          : _notice ?? (_waitingForPalm ? _palmHint : null),
   };
+
+  static const _palmHint = 'Hold up an open hand ✋ to take a photo';
+}
+
+/// A hand in a red circle with a gold ring that fills as the palm is held.
+class _PalmRing extends StatelessWidget {
+  const _PalmRing({required this.progress});
+
+  final double progress;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      key: const Key('palm-ring'),
+      width: 160,
+      height: 160,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: AppColors.red.withValues(alpha: 0.9),
+              shape: BoxShape.circle,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(6),
+            child: CircularProgressIndicator(
+              value: progress,
+              strokeWidth: 12,
+              color: AppColors.gold,
+              backgroundColor: AppColors.gold.withValues(alpha: 0.25),
+            ),
+          ),
+          const Center(
+            child: Icon(Icons.back_hand, size: 72, color: AppColors.gold),
+          ),
+        ],
+      ),
+    );
+  }
 }

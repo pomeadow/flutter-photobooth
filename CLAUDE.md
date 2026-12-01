@@ -191,7 +191,7 @@ declined pulling the title screen forward.
 Every step ends with this checklist:
 1. `dart format lib test test_preview`
 2. `flutter analyze`
-3. `flutter test test --timeout 60s`. The whole suite has been green since step 19 (160 tests at step 22e, 172 at step 22g).
+3. `flutter test test --timeout 60s`. The whole suite has been green since step 19 (160 tests at step 22e, 172 at step 22g, 180 at 23b, 194 at 23c, 211 at 23e, 223 after the first real-run fixes).
 4. **No preview renders or mock-ups any more (user's request, step 19).** Check visible work by
    running the app with `flutter run -d macos`, which always uses the real camera. The existing
    `test_preview/` renders are kept but no longer extended.
@@ -1086,6 +1086,196 @@ Every step ends with this checklist:
     `android/app/src/main/AndroidManifest.xml` (only debug adds it). This also affects the
     print server.
 
+### Hand-gesture capture (step 23, in progress; plan: `~/.claude/plans/implement-hand-gesture-capture-reflective-wozniak-of-1e4dafc9-d2da-4c45-9fb9-0a4e4848a547.md`)
+- **User's decisions:**
+  - An **open palm** cuts the countdown short to 3 s.
+  - `AUTO_COUNTDOWN=on|off`: when off, the screen waits for a palm. It's forced on whenever
+    gestures are unavailable.
+  - `GESTURE=on|off` is the feature flag (default on). Off means no model and no frame stream.
+  - macOS + iPad first. **Windows is pending the user's research**, because `camera_windows`
+    has no frame stream. Any camera service that implements `frames()` gets gestures.
+- **23a spike (done):**
+  - Dependency added: **`hand_detection` ^4.3.2** (MediaPipe models on LiteRT). It pulls in
+    `flutter_litert` and **`opencv_dart`** (native assets).
+  - **Builds with SPM, and no Podfile came back.** The first `flutter build macos` took about
+    13 min (a one-off OpenCV build). The debug `.app` is 246 MB.
+  - API notes:
+    - `HandDetector.create(enableGestures: true)`.
+    - `detectFromMatBytes(bytes, width:, height:, matType:)` takes raw bytes (BGRA =
+      `CV_8UC4`). Strip any `bytesPerRow` padding first.
+    - `detectFromCameraImage(cameraImage)` takes the `camera` plugin's frames (iPad).
+    - Results: `Hand.gesture?.type == GestureType.openPalm`, with a `confidence`.
+    - Inference runs in the package's own background isolate.
+    - `dispose()`.
+- **Release build (23b):**
+  - **`imgcodecs` is excluded from OpenCV** in `pubspec.yaml` (`hooks: user_defines: dartcv4:
+    exclude_modules`).
+  - Why: with `imgcodecs`, OpenCV's CMake build links whatever image libraries the build machine
+    has installed (e.g. a single-architecture JPEG 2000 library from a package manager). One
+    that's missing an architecture breaks the universal (x86_64 + arm64) macOS release build.
+    Excluding the module keeps the build independent of the machine.
+  - The app never decodes image files with OpenCV; it uses `detectFromMatBytes`, not
+    `detect(bytes)`, which calls `cv.imdecode`. **Don't call `HandDetector.detect` or
+    `detectFromFilepath`**: they'd throw a missing-symbol error.
+  - **Release size:** the `.app` grew from 44 MB to **114 MB**, and the zip from 19 MB to
+    **48 MB**. A release build from a clean native cache takes about 10–15 min.
+  - The dev Mac is Intel. Most LiteRT GPU/NPU accelerators are arm64-only, so **inference is
+    CPU-only on Intel Macs**: the worst case for lag.
+- **Camera frames (23b):**
+  - `PreviewFrame(width, height, bytesPerRow, bytes)` is always BGRA and may have row padding.
+    It's named so it doesn't clash with `hand_detection`'s own `CameraFrame`.
+  - `CameraService.supportsFrames` and `frames()` (base class). Frames flow only while there's
+    a listener **and** the camera is ready. They pause on stop or error and resume when it's
+    ready again. Cancel stops the native stream. Start/stop failures are logged, never thrown.
+  - Subclasses implement `startFrames(onFrame)` / `stopFrames()`. **`stopFrames` must be safe
+    after the device has closed**: `stop()` closes the device first, and the status change
+    then stops the stream.
+  - macOS: `MacCameraBackend.startFrames/stopFrames` →
+    `MethodChannelCameraMacOS.startImageStream/stopImageStream`. The plugin draws frames as a
+    32-bit little-endian alpha-first bitmap, which is BGRA in memory (**check the colours on the
+    first real run**).
+  - iOS: `CameraController(imageFormatGroup: bgra8888)`, then `startImageStream`.
+    `PluginCameraService.frameFrom` keeps only single-plane BGRA. `streamsFrames` defaults to
+    `Platform.isIOS`, so it's false on Windows.
+  - Tests: 5 macOS (lazy start, cancel, wait for ready, restart, failures, cancel after
+    dispose) and 3 plugin (`frameFrom`, Windows unsupported, iOS start/stop). 180 tests in
+    total.
+  - **Not measured yet:** the macOS lag with a real camera. That needs a listener, so it's
+    done with the user in 23c/23e.
+- **Gesture service (23c, `lib/services/gesture_service.dart`):**
+  - `GestureService.palms(frames)` gives a `Stream<PalmEvent>`: `PalmProgress(0..1)` for the
+    ring (0 = hide it) and `PalmTriggered()`. Cancelling it cancels `frames`, which stops the
+    camera stream.
+  - `GestureTuning` holds every threshold (user's decisions):
+    - `hold` 1 s; `cooldown` 2 s; `minShare` 0.65 ("most checks": ≥ 2/3 of the checks in the last
+      `hold`);
+    - `minConfidence` **0.5** (was 0.7; the first real run saw a held palm at 0.53–0.56);
+      `minHandHeight` 0.15 of the frame;
+    - `minInterval` 150 ms (~6 detections/s); `maxDim` 640.
+  - `PalmDebouncer` (pure) is a **rolling window ("most checks", user's decision after the
+    first real run)**:
+    - A run starts at the first sighting. It triggers once it has lasted `hold`, **and**
+      ≥ `minShare` of the checks in the last `hold` saw a palm, **and** there were ≥ 3 checks.
+    - Misses don't reset it. A whole window with no palm does.
+    - Progress = min(time/hold, share/minShare), capped at 0.99 until the trigger.
+    - After a trigger, the palm must be gone for a whole window (so a held hand fires once),
+      plus the cooldown, **unless re-armed**.
+  - **`palms()` returns a `PalmWatch`** (`events` + `rearm()`). `rearm()` = `PalmDebouncer.reset()`
+    (clears the window, the hold, the cooldown and the release rule).
+  - **User's decisions after the first real run:**
+    - **Re-arm at each new photo.** `CameraScreen` calls `rearm()` whenever it starts a
+      countdown (`_startCountdown`, retries) and, with `autoStart` off, when it starts waiting
+      after a photo. A guest who keeps a palm up can shorten every photo.
+    - **Later countdowns stay 5 s.** A palm only acts while more than 3 s are left, so on
+      photos 2–4 it saves at most about a second and must go up early. That's accepted: the
+      palm mainly speeds up the first (10 s) photo.
+    - The earlier version reset on 2 consecutive misses (300 ms grace). With borderline
+      confidence a steady palm kept restarting and never triggered. `hasOpenPalm(hands)` applies the
+    confidence and hand-size filter; it uses the box's vertical extent, because boxes can be
+    rotated.
+  - `HandDetectionGestureService`:
+    - `load()` = `HandDetector.create(enableGestures: true, gestureMinConfidence: 0,
+      maxDetections: 4)`.
+    - **`gestureMinConfidence` must stay 0.** The package reports any top gesture below it as
+      `unknown`. Passing 0.7 hid every palm (they scored 0.5–0.65). `hasOpenPalm` applies our
+      own threshold.
+    - Each frame goes through `prepareCameraFrame` (BGRA, stride from `bytesPerRow`) and then
+      `detectFromCameraFrame(maxDim: 640)`. BGR conversion and downscaling happen in the
+      package's isolate.
+    - Frames are dropped while busy or within `minInterval`.
+    - A failed detection is logged once and counts as no palm.
+    - Results that arrive after cancel are ignored.
+    - The constructor takes `detect:`, `clock:` and `onDispose:` seams for tests.
+  - Tests: `test/services/gesture_service_test.dart` (14), covering the debouncer, the filter,
+    frame dropping, the 1 s trigger plus cancel, failure, late results and dispose. 194 tests
+    in total.
+  - **First real run (macOS, Intel, 1280×720 webcam):**
+    - Frames arrive at ~25 fps, with ~6 detections/s.
+    - **Bug found: camera_macos frames are ARGB, not BGRA.** The plugin redraws each frame
+      into an alpha-first `NSBitmapImageRep`; a Swift check showed a red pixel reads
+      `255 255 0 0`. The model saw scrambled colours and almost no hands.
+    - Fix: `PreviewFrame.order` (`PixelOrder.bgra` / `.argb`; macOS sets `argb`).
+      `toCameraFrame` shifts ARGB one byte to RGBA (one copy) and uses the package's
+      `rgba2bgr`. Hands were then found at a score of 0.86–0.98.
+    - **Debug builds log a summary every 3 s** (`GestureService: N frames, M detections;
+      last frame …; hands: <gesture conf, height, score>`), plus `CameraService: preview
+      frames on/off`. That's the first thing to read when gestures don't fire.
+- **Camera screen (23d, `lib/screens/camera_screen.dart`):**
+  - New params:
+    - `palms: Stream<PalmEvent>?` (null = no gestures, which is the old behaviour);
+    - `autoStart` (default true; **forced true when `palms` is null**);
+    - `gestureCountdown` (3).
+  - A palm is ignored while capturing, after the last photo, when the camera isn't ready, or
+    when the countdown already has 3 s or less left. Otherwise it **starts or cuts the
+    countdown to 3 s**.
+  - Bells: a 3 s countdown never reaches tick 4. So a palm plays the bells itself, unless the
+    countdown had already passed tick 4 (the bells are already playing).
+  - `autoStart: false`:
+    - nothing counts down by itself (also after each photo, and after a failed
+      capture/save);
+    - the centre notice shows "Hold up an open hand ✋ to take a photo", appended to any retry
+      notice.
+  - **Progress ring** (`Key('palm-ring')`): 160 px, bottom-right of the preview, not
+    mirrored. A red circle with a gold `CircularProgressIndicator` and an `Icons.back_hand`.
+    Hidden at progress 0. Progress is ignored while a palm can't act.
+  - The screen subscribes in `initState` and cancels in `dispose`.
+  - Tests: 9 more in `camera_screen_test.dart`. **Stream events arrive in a microtask, so pump
+    twice after adding one.**
+- **Wiring (23e, `lib/app.dart`, `lib/main.dart`):**
+  - `gestureChoice` (`GESTURE`, default on) and `autoCountdownChoice` (`AUTO_COUNTDOWN`,
+    default on).
+  - `createGestureService(camera, {choice, load})` returns null when:
+    - the setting is off (**no model load**);
+    - `!camera.supportsFrames` (Windows);
+    - the load throws.
+    It never throws.
+  - `main()` awaits the model load before `runApp`.
+  - `PhotoboothApp(gestures:, autoCountdown:)`. **START** makes `_palms` once per
+    camera-screen visit (`gestures.palms(camera.frames())`, guarded by `supportsFrames`).
+    Leaving the screen clears it. App dispose disposes the service.
+  - Tests: `test/app_gestures_test.dart` (8): flags, null cases, frames only while the camera
+    screen is open, `AUTO_COUNTDOWN=off` through the shell, dispose.
+  - **Shell tests that tap START need real IO:** loop `runAsync(short delay)` + `pump` until
+    the camera screen shows (`createSession` does several file steps).
+  - 211 tests in total.
+- **Side effects:**
+  - Captures and sharpness are unaffected: photos still come from `takePicture()`.
+  - **Lag risk on macOS:** `camera_macos` streams every full-resolution frame (~8 MB at 30 fps)
+    over a channel and copies it on the UI isolate. Measure this in 23b with `--profile`. The
+    fallback is a native downscaled 5 fps frame tap in the runner.
+
+### Camera selection (after step 23, user's decisions)
+- Before this, every platform opened **device index 0** and nothing showed or logged which one.
+- **`CameraChoice.pick(devices, config)`** (`camera_service.dart`, pure) applies these rules in
+  order:
+  1. `CameraConfig.name` (`--dart-define=CAMERA_NAME=…`, case-insensitive substring);
+  2. `CameraConfig.index` (now nullable; kept for tests);
+  3. **the first external camera** (user: "external camera with priority");
+  4. `facing` (iPad: front), else the first built-in camera;
+  5. **ignored devices as a last resort.** Ignored means the name contains "imaging edge" or
+     "virtual" (user: "ignore Imaging Edge"). They stay selectable by `CAMERA_NAME`.
+  6. 0.
+- `CameraKind` comes from the name: built-in names contain "built-in", "facetime",
+  "integrated" or "internal". On iPad the plugin's lens direction wins (front/back = built-in,
+  `external` = external).
+- **`camera_windows` reports every camera as `front`**, so on Windows the lens direction is
+  ignored (`trustLensDirection` = `!Platform.isWindows`) and names decide.
+- macOS: `MacCameraBackend.listVideoDevices()` returns `(id, name)`, with the name from
+  `CameraMacOSDevice.localizedName`.
+- `CameraService.reportChoice` logs one line (`Camera: 0 … [external] · … → using N <name>`,
+  also in release) and sets `deviceName`. **Debug builds** show it as a caption at the top
+  left of the camera screen (`Key('camera-name')`).
+- Tests: `test/services/camera_choice_test.dart`, plus the macOS/plugin service tests (sample
+  lists, a USB webcam, a `CAMERA_NAME` override of an ignored camera, Windows names, iPad USB-C) and the caption
+  test.
+- **Not run yet** (as of writing): the full test suite. See the OpenCV cache note below.
+- **OpenCV build cache gotcha:** `hooks_runner` keys each cached native build on the
+  **`PATH`, `HOME` and `TMPDIR`** values (`.dart_tool/hooks_runner/dartcv4/*/dependencies.dependencies_hash_file.json`).
+  A `flutter test`/`build` from Claude's shell (a different env from the user's terminal)
+  invalidates the user's cache, which means a 10–15 min OpenCV recompile, and the other way
+  round. Debug and release are cached separately, per architecture. Run flutter commands with
+  the user's `PATH`/`TMPDIR`, or let the user run them.
+
 ### Pre-existing issue (resolved in step 19)
 - The template `test/widget_test.dart` (a broken counter test) was replaced by an app-shell
   smoke test.
@@ -1114,14 +1304,16 @@ Every step ends with this checklist:
 | 19 | `lib/screens/camera_screen.dart` (+ background variants, early app shell) | done |
 | 20 | `lib/screens/selection_screen.dart` (+ fake camera moved to tests) | done |
 | 21 | `lib/screens/print_screen.dart` | done |
-| 22 | App shell finishing (`lib/app.dart`) — see list below | next |
+| 22 | App shell finishing (`lib/app.dart`) — see list below | done (22a–22g) |
+| 23 | Hand-gesture capture (23a–23e done; needs a real-palm check on the Mac and the iPad) | in progress |
 
 
 **Step 22 candidates.** These are open items collected in earlier steps; the user decides which
 to do:
 - ~~Printer choice~~ **done (22e):** a network hand-off to the user's separate print server
   (`PRINTER=network`). The server wrapper is outside this repo and still to be written.
-- **Camera settings:** the equivalent of Python's `.env` (`CameraConfig` index and height).
+- ~~Camera settings~~ **done:** automatic external-first camera choice + `CAMERA_NAME`
+  (see "Camera selection"). The resolution is still the `CameraConfig` default (1080).
 - ~~Kiosk mode~~ **done (22a)**; the **mouse pointer is hidden in kiosk mode (22e)**, natively
   via `setCursorHidden` on the kiosk channel (macOS `NSCursor.hide/unhide`, balanced; Windows
   the `ShowCursor` counter, restored in `OnDestroy`).
@@ -1139,6 +1331,6 @@ to do:
 # To be resolved
 
 - The photos being printed are slightly outside of the boundaries (something to do with print margin?)
-- Adding hand gestures to capture
+- Adding hand gestures to capture (step 23: built for macOS/iPad; real-palm check pending; Windows pending)
 - Improving sharpness of the photo
 - Smoothen the animations/ sounds

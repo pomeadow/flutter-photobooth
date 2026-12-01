@@ -17,26 +17,38 @@ import 'services/camera/camera_service.dart';
 import 'services/camera/macos_camera_service.dart';
 import 'services/camera/plugin_camera_service.dart';
 import 'services/composite_service.dart';
+import 'services/gesture_service.dart';
 import 'services/gif_service.dart';
 import 'services/printer_service.dart';
 import 'services/session_service.dart';
 import 'services/sound_service.dart';
 import 'theme/app_theme.dart';
 
-/// The real camera for this platform (Python's `.env` camera settings are
-/// [CameraConfig] defaults for now). There is no fake camera in the app —
+/// Which camera to open by name, e.g. `--dart-define=CAMERA_NAME=Logitech`
+/// (case-insensitive substring). Unset → the automatic choice in
+/// `CameraChoice.pick`: an external camera first, then the built-in one;
+/// ignored cameras (see `CameraChoice`) are used only if named here or if
+/// nothing else is found. The app logs the camera list and its choice at
+/// startup.
+const String cameraName = String.fromEnvironment('CAMERA_NAME');
+
+/// The real camera for this platform. There is no fake camera in the app —
 /// like py-photobooth; the fake lives in `test/support/` for tests only.
 CameraService createCamera() {
-  if (Platform.isMacOS) return MacosCameraService();
+  final name = cameraName.isEmpty ? null : cameraName;
+  if (Platform.isMacOS) {
+    return MacosCameraService(config: CameraConfig(name: name));
+  }
   if (Platform.isIOS) {
-    // iPad booth: the front camera faces the guests.
+    // iPad booth: an external (USB-C) camera if attached, else the front
+    // camera, which faces the guests.
     return PluginCameraService(
-      config: const CameraConfig(facing: CameraFacing.front),
+      config: CameraConfig(name: name, facing: CameraFacing.front),
     );
   }
   // Windows (+ Android/web via the `camera` plugin). Unsupported platforms
   // report "No camera found" through the camera status.
-  return PluginCameraService();
+  return PluginCameraService(config: CameraConfig(name: name));
 }
 
 /// The Print button's work: encode [sheet] at 300 DPI, save a new
@@ -64,6 +76,43 @@ const String gifChoice = String.fromEnvironment('GIF', defaultValue: 'on');
 /// Null = feature off: no GIF is made, saved, shown or uploaded.
 GifService? createGifService() =>
     gifChoice == 'off' ? null : const GifService();
+
+/// Hand-gesture capture (step 23): an open palm held ~1 s cuts the countdown
+/// to 3 s. On unless `--dart-define=GESTURE=off`, which loads no model and
+/// opens no frame stream: the camera screen behaves exactly as before.
+const String gestureChoice = String.fromEnvironment(
+  'GESTURE',
+  defaultValue: 'on',
+);
+
+/// The automatic 10 s / 5 s countdown. `--dart-define=AUTO_COUNTDOWN=off`
+/// makes the camera screen wait for a palm before each photo. Only applies
+/// while gestures work: without them the countdown is always automatic.
+const String autoCountdownChoice = String.fromEnvironment(
+  'AUTO_COUNTDOWN',
+  defaultValue: 'on',
+);
+
+/// The hand-gesture service, or null when gestures are off ([choice]), the
+/// camera can't stream frames (Windows), or the models fail to load. Never
+/// throws, so a gesture problem never blocks launch.
+Future<GestureService?> createGestureService(
+  CameraService camera, {
+  String choice = gestureChoice,
+  Future<GestureService> Function()? load,
+}) async {
+  if (choice == 'off') return null;
+  if (!camera.supportsFrames) {
+    debugPrint('Gestures: this camera has no frame stream; gestures off');
+    return null;
+  }
+  try {
+    return await (load ?? HandDetectionGestureService.load)();
+  } catch (error) {
+    debugPrint('Gestures: models could not be loaded; gestures off: $error');
+    return null;
+  }
+}
 
 /// Upload to Drive + QR code on the share screen. Off unless set:
 /// `--dart-define=DRIVE_SERVER=http://host:8766`
@@ -148,6 +197,8 @@ class PhotoboothApp extends StatefulWidget {
     required this.printer,
     this.gifs = const GifService(),
     this.drive,
+    this.gestures,
+    this.autoCountdown = true,
   });
 
   final CameraService camera;
@@ -170,6 +221,13 @@ class PhotoboothApp extends StatefulWidget {
   // Null = feature off: nothing is uploaded and no QR is shown.
   final DriveUploadService? drive;
 
+  /// Open-palm detection on the camera screen. Null = off (or unsupported).
+  final GestureService? gestures;
+
+  /// False = the camera screen waits for a palm (`AUTO_COUNTDOWN=off`).
+  /// Ignored without [gestures].
+  final bool autoCountdown;
+
   @override
   State<PhotoboothApp> createState() => _PhotoboothAppState();
 }
@@ -190,6 +248,11 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
   /// Whether the last Print was sent (shown on the share screen).
   bool _printed = true;
 
+  /// Palm events for the current camera-screen visit (null = no gestures).
+  /// Made once per visit; listening starts the camera's frame stream and
+  /// leaving the screen stops it.
+  PalmWatch? _palms;
+
   @override
   void initState() {
     super.initState();
@@ -201,6 +264,7 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
     unawaited(widget.camera.stop());
     widget.camera.dispose();
     unawaited(widget.sounds.dispose());
+    unawaited(widget.gestures?.dispose());
     super.dispose();
   }
 
@@ -208,7 +272,15 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
     setState(() => _starting = true);
     try {
       await widget.session.createSession();
-      if (mounted) setState(() => _screen = _Screen.camera);
+      if (mounted) {
+        setState(() {
+          final camera = widget.camera;
+          _palms = camera.supportsFrames
+              ? widget.gestures?.palms(camera.frames())
+              : null;
+          _screen = _Screen.camera;
+        });
+      }
     } finally {
       if (mounted) setState(() => _starting = false);
     }
@@ -222,6 +294,7 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
       _selection = null;
       _gif = null;
       _driveFolder = null;
+      _palms = null;
       _screen = _Screen.title;
     });
   }
@@ -239,6 +312,7 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
       // Null when the GIF feature is off.
       _gif = made?.then((gif) => gif?.bytes);
       _driveFolder = _shareSession(session, made);
+      _palms = null;
       _screen = _Screen.selection;
     });
   }
@@ -343,6 +417,8 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
               widget.session.savePhoto(photo.bytes, extension: photo.extension),
           onBack: _toTitle,
           onDone: _toSelection,
+          palms: _palms,
+          autoStart: widget.autoCountdown,
         ),
         _Screen.selection => SelectionScreen(
           photoPaths: _photos,
