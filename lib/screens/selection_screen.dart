@@ -176,6 +176,7 @@ class _SelectionScreenState extends State<SelectionScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: DesignCanvas(
+        background: AppBackgrounds.transparent,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(60, 40, 60, 30),
           child: Column(

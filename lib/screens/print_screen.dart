@@ -139,6 +139,7 @@ class _PrintScreenState extends State<PrintScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: DesignCanvas(
+        background: AppBackgrounds.transparent,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(60, 30, 60, 40),
           child: Column(

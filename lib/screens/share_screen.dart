@@ -81,6 +81,7 @@ class _ShareScreenState extends State<ShareScreen> {
       onPointerDown: (_) => _restartIdle(),
       child: Scaffold(
         body: DesignCanvas(
+          background: AppBackgrounds.transparent,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(60, 30, 60, 40),
             child: Column(

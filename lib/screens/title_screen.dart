@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../widgets/decorative_button.dart';
 import '../widgets/design_canvas.dart';
+import '../widgets/tree_start_button.dart';
 
-/// First screen: full-screen background with a big START button.
+/// First screen: full-screen background with the three-trees START button.
 ///
 /// Port of py-photobooth `ui/title_screen.py`. The screen only reports the
 /// tap via [onStart]; creating the session and navigating to the camera is
@@ -25,7 +25,7 @@ class TitleScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(100, 0, 100, 80),
           child: Align(
             alignment: Alignment.bottomCenter,
-            child: DecorativeButton(label: 'START', onPressed: onStart),
+            child: TreeStartButton(label: 'START', onPressed: onStart),
           ),
         ),
       ),

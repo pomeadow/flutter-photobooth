@@ -77,7 +77,12 @@ void main() {
     expect(find.text('Your Photo is Ready!'), findsOneWidget);
     expect(find.text('Number of prints'), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
-    expect(find.byType(RawImage), findsOneWidget);
+    // The strip is a bare RawImage; the background's is inside an Image.
+    final strips = find
+        .byType(RawImage)
+        .evaluate()
+        .where((e) => e.findAncestorWidgetOfExactType<Image>() == null);
+    expect(strips, hasLength(1));
     expect(enabled(tester, 'Print Photo'), isTrue);
   });
 

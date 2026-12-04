@@ -12,6 +12,7 @@ import '../widgets/badge_label.dart';
 import '../widgets/design_canvas.dart';
 import '../widgets/flash_overlay.dart';
 import '../widgets/themed_button.dart';
+import '../widgets/tree_timer.dart';
 
 /// Live mirrored preview, countdown, and automatic capture of
 /// [photosToTake] photos.
@@ -264,6 +265,7 @@ class _CameraScreenState extends State<CameraScreen> {
     final status = _camera.status.value;
     return Scaffold(
       body: DesignCanvas(
+        background: AppBackgrounds.transparent,
         child: Padding(
           padding: const EdgeInsets.all(30),
           child: Column(
@@ -304,8 +306,14 @@ class _CameraScreenState extends State<CameraScreen> {
               builder: (context, _) {
                 final remaining = _countdown.remaining;
                 if (remaining == null) return const SizedBox.shrink();
-                return BadgeLabel.timer(
-                  seconds: remaining == 0 ? null : remaining,
+                // Taller than the 160 px bar: it overhangs into the margin
+                // above and the gap below, without pushing the preview down.
+                return OverflowBox(
+                  maxHeight: 220,
+                  child: TreeTimer(
+                    seconds: remaining == 0 ? null : remaining,
+                    height: 220,
+                  ),
                 );
               },
             ),
