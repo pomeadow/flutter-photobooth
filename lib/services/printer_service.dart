@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -17,7 +17,7 @@ class PrinterException implements Exception {
 class PrintResult {
   const PrintResult({required this.copies, this.serverReply});
 
-  /// Sheets requested (`prints ÷ 2`).
+  /// Sheets requested (= prints: each print is one whole 4×6 sheet).
   final int copies;
 
   /// The print server's reply, if any.
@@ -35,16 +35,12 @@ class PrintResult {
 /// all connected printers. This app only sends it the sheet and a copy count.
 abstract class PrinterService {
   /// Sends [sheetPng] (a 300-DPI composite, as composed — not rotated) for
-  /// [prints] guest strips. Throws [PrinterException] on failure.
+  /// [prints] copies of the whole sheet. Throws [PrinterException] on failure.
   Future<PrintResult> printSheet(
     Uint8List sheetPng, {
     required int prints,
     String jobName = 'Photobooth',
   });
-
-  /// Each 4×6 sheet holds 2 strips (cut in half): Python's `int(prints/2)`,
-  /// at least 1.
-  static int copiesFor(int prints) => math.max(1, prints ~/ 2);
 
   /// Width and height from a PNG header, without decoding.
   static ({int width, int height}) pngSize(Uint8List png) {
@@ -70,11 +66,11 @@ class MockPrinterService implements PrinterService {
     String jobName = 'Photobooth',
   }) async {
     final size = PrinterService.pngSize(sheetPng);
-    final result = PrintResult(copies: PrinterService.copiesFor(prints));
+    final result = PrintResult(copies: prints);
     jobs.add(result);
     debugPrint(
       'MOCK PRINT "$jobName": ${size.width}×${size.height}, '
-      '$prints prints → ${result.copies} sheet(s)',
+      '$prints sheet(s)',
     );
     return result;
   }
@@ -84,11 +80,14 @@ class MockPrinterService implements PrinterService {
 /// booth device (Mac, Windows, iPad) can print through one print PC — or the
 /// same machine via `localhost`.
 ///
-/// Contract (see README → "Print server"):
+/// Contract (the print server's own; see README → "Print server"), the same
+/// request as
+/// `curl -X POST {server}/print -F "file=@sheet.png" -F "copies=2"`:
 /// ```
-/// POST {server}/print?copies=<sheets>&name=<job name>
-/// Content-Type: image/png
-/// <PNG bytes: the 300-DPI sheet, as composed>
+/// POST {server}/print
+/// Content-Type: multipart/form-data
+///   file   = the 300-DPI sheet PNG, as composed (filename: <job name>.png)
+///   copies = sheets to print (= prints)
 /// → 2xx = accepted (body: optional message); anything else = error
 /// ```
 class NetworkPrinterService implements PrinterService {
@@ -105,11 +104,42 @@ class NetworkPrinterService implements PrinterService {
   /// Whole request, including upload (sheets are ~1–4 MB).
   final Duration timeout;
 
-  Uri printUri({required int copies, required String jobName}) =>
-      server.replace(
-        path: '${server.path.replaceAll(RegExp(r'/+$'), '')}/print',
-        queryParameters: {'copies': '$copies', 'name': jobName},
-      );
+  Uri get printUri => server.replace(
+    path: '${server.path.replaceAll(RegExp(r'/+$'), '')}/print',
+  );
+
+  static PrinterException _failed(String message) {
+    debugPrint('PrintServer: failed: $message');
+    return PrinterException(message);
+  }
+
+  /// A `multipart/form-data` body with the `file` and `copies` fields.
+  static ({String boundary, String fileName, Uint8List body}) formBody(
+    Uint8List sheetPng, {
+    required int copies,
+    required String jobName,
+  }) {
+    const boundary = 'photobooth-form-7f3a9c2e5d1b';
+    final file = jobName.toLowerCase().endsWith('.png')
+        ? jobName
+        : '$jobName.png';
+    final safeFile = file.replaceAll(RegExp(r'["\\\r\n]'), '_');
+    final body = BytesBuilder(copy: false)
+      ..add(
+        utf8.encode(
+          '--$boundary\r\n'
+          'Content-Disposition: form-data; name="copies"\r\n\r\n'
+          '$copies\r\n'
+          '--$boundary\r\n'
+          'Content-Disposition: form-data; name="file"; '
+          'filename="$safeFile"\r\n'
+          'Content-Type: image/png\r\n\r\n',
+        ),
+      )
+      ..add(sheetPng)
+      ..add(utf8.encode('\r\n--$boundary--\r\n'));
+    return (boundary: boundary, fileName: safeFile, body: body.takeBytes());
+  }
 
   @override
   Future<PrintResult> printSheet(
@@ -117,19 +147,34 @@ class NetworkPrinterService implements PrinterService {
     required int prints,
     String jobName = 'Photobooth',
   }) async {
-    PrinterService.pngSize(sheetPng); // reject non-PNG early
-    final copies = PrinterService.copiesFor(prints);
-    final uri = printUri(copies: copies, jobName: jobName);
+    final size = PrinterService.pngSize(sheetPng); // rejects non-PNG early
+    final copies = prints;
+    final form = formBody(sheetPng, copies: copies, jobName: jobName);
+    final started = DateTime.now();
+    debugPrint(
+      'PrintServer: POST $printUri file=${form.fileName} '
+      '(${size.width}×${size.height}, ${(sheetPng.length / 1024).round()} KB) '
+      'copies=$copies',
+    );
 
     final client = HttpClient()..connectionTimeout = connectTimeout;
     try {
       final reply = await () async {
-        final request = await client.postUrl(uri);
-        request.headers.contentType = ContentType('image', 'png');
-        request.contentLength = sheetPng.length;
-        request.add(sheetPng);
+        final request = await client.postUrl(printUri);
+        request.headers.contentType = ContentType(
+          'multipart',
+          'form-data',
+          parameters: {'boundary': form.boundary},
+        );
+        request.contentLength = form.body.length;
+        request.add(form.body);
         final response = await request.close();
         final body = await utf8.decodeStream(response);
+        debugPrint(
+          'PrintServer: ${response.statusCode} after '
+          '${DateTime.now().difference(started).inMilliseconds} ms'
+          '${body.trim().isEmpty ? '' : ': ${body.trim()}'}',
+        );
         if (response.statusCode < 200 || response.statusCode >= 300) {
           throw PrinterException(
             'Print server said ${response.statusCode}'
@@ -142,16 +187,15 @@ class NetworkPrinterService implements PrinterService {
         copies: copies,
         serverReply: reply.isEmpty ? null : reply,
       );
-    } on PrinterException {
+    } on PrinterException catch (error) {
+      debugPrint('PrintServer: failed: ${error.message}');
       rethrow;
     } on TimeoutException {
-      throw PrinterException('Print server at $server did not answer in time');
+      throw _failed('Print server at $server did not answer in time');
     } on SocketException catch (error) {
-      throw PrinterException(
-        'Print server not reachable at $server (${error.message})',
-      );
+      throw _failed('Print server not reachable at $server (${error.message})');
     } on HttpException catch (error) {
-      throw PrinterException('Print server error: ${error.message}');
+      throw _failed('Print server error: ${error.message}');
     } finally {
       client.close(force: true);
     }

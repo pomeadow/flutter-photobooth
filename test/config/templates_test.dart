@@ -1,7 +1,28 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 
 import 'package:flutter_photobooth/config/templates.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/fake_bundle.dart';
+
+const stripSlots = [
+  [40, 80, 500, 330],
+  [40, 450, 500, 330],
+  [40, 820, 500, 330],
+  [40, 1190, 500, 330],
+  [640, 80, 500, 330],
+  [640, 450, 500, 330],
+  [640, 820, 500, 330],
+  [640, 1190, 500, 330],
+];
+
+String sidecar({
+  Object? photos = 4,
+  Object? slots = stripSlots,
+  String? preview,
+}) => jsonEncode({'photos': ?photos, 'slots': ?slots, 'preview': ?preview});
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -22,14 +43,6 @@ void main() {
       );
     });
 
-    test('selection count → layout (2 → grid, 4 → strips, else none)', () {
-      expect(FrameLayout.forSelectionCount(2), FrameLayout.grid2x2);
-      expect(FrameLayout.forSelectionCount(4), FrameLayout.strip2x4);
-      for (final n in [0, 1, 3, 5]) {
-        expect(FrameLayout.forSelectionCount(n), isNull);
-      }
-    });
-
     test('slot tables match py-photobooth exactly', () {
       String fmt(FrameLayout l) =>
           l.slots.map((s) => '${s.x},${s.y},${s.width},${s.height}').join(' ');
@@ -45,7 +58,7 @@ void main() {
     });
 
     test('every slot fits inside its frame', () {
-      for (final layout in FrameLayout.values) {
+      for (final layout in FrameLayout.legacy) {
         for (final slot in layout.slots) {
           expect(slot.x, greaterThanOrEqualTo(0));
           expect(slot.y, greaterThanOrEqualTo(0));
@@ -56,61 +69,221 @@ void main() {
     });
   });
 
-  group('TemplateCatalog.load (real assets)', () {
+  group('TemplateCatalog.load (installed frames)', () {
+    // The OCC Christmas strips: 7 JPGs, each with a JSON from
+    // tool/find_slots. Update these numbers when frames are swapped.
     late TemplateCatalog catalog;
-    setUpAll(() async => catalog = await TemplateCatalog.load());
-
-    test('finds all 12 frames, sorted by path', () {
-      final paths = catalog.templates.map((t) => t.asset).toList();
-      expect(paths.length, 12);
-      expect(paths, [...paths]..sort());
+    late Set<String> assets;
+    setUpAll(() async {
+      catalog = await TemplateCatalog.load();
+      assets = (await AssetManifest.loadFromAssetBundle(rootBundle))
+          .listAssets()
+          .toSet();
     });
 
-    test('2 photos → 6 horizontal frames, 4 photos → 6 vertical', () {
-      final two = catalog.forSelectionCount(2);
-      final four = catalog.forSelectionCount(4);
-      expect(two.length, 6);
-      expect(four.length, 6);
-      expect(two.every((t) => t.asset.contains('horizontal')), isTrue);
-      expect(four.every((t) => t.asset.contains('vertical')), isTrue);
-      expect(two.first.asset, endsWith('horizontal_01.png'), reason: 'default');
+    test('finds the 7 frames, sorted by path', () {
+      final paths = catalog.templates.map((t) => t.asset).toList();
+      expect(paths.length, 7);
+      expect(paths, [...paths]..sort());
+      expect(
+        paths.first,
+        contains('OCC-Christmas-Strips-1-'),
+        reason: 'default',
+      );
+    });
+
+    test('every frame is a JSON-described 4-photo strip sheet', () {
+      for (final t in catalog.templates) {
+        final base = t.asset.substring(0, t.asset.lastIndexOf('.'));
+        expect(assets, contains('$base.json'), reason: t.asset);
+        expect(t.layout.isLegacy, isFalse, reason: t.asset);
+        expect(t.layout.photosToSelect, 4, reason: t.asset);
+        expect(t.layout.size, const Size(1200, 1800), reason: t.asset);
+        expect(t.slots.length, 8, reason: t.asset);
+        expect(t.layout.previewFull, isTrue, reason: t.asset);
+        expect(t.swatchAsset, isNull, reason: t.asset);
+      }
+    });
+
+    test('only 4 photos can be selected', () {
+      expect(catalog.selectionCounts, [4]);
+      expect(catalog.forSelectionCount(4).length, 7);
+      expect(catalog.forSelectionCount(2), isEmpty);
+    });
+  });
+
+  group('TemplateCatalog.load (JSON frames)', () {
+    late List<int> portrait;
+    setUpAll(() {
+      portrait = frameImage(1200, 1800);
+    });
+
+    Future<TemplateCatalog> load(Map<String, Object> files) =>
+        TemplateCatalog.load(
+          FakeBundle({
+            for (final MapEntry(:key, :value) in files.entries)
+              key: value is String ? utf8.encode(value) : value as List<int>,
+          }),
+        );
+
+    test('reads photos, slots and a full preview from the JSON', () async {
+      final catalog = await load({
+        'assets/templates/occ_strips_01.png': portrait,
+        'assets/templates/occ_strips_01.json': sidecar(),
+      });
+      final t = catalog.templates.single;
+      expect(t.layout.photosToSelect, 4);
+      expect(t.slots.length, 8);
+      expect(t.slots.first, const PhotoSlot(40, 80, 500, 330));
+      expect(t.layout.size, const Size(1200, 1800));
+      expect(t.layout.previewFull, isTrue);
+      expect(t.layout.isLegacy, isFalse);
+      expect(t.designNumber, 1);
+      expect(t.name, 'occ_strips_01');
+      expect(t.swatchAsset, isNull, reason: 'JSON frames use the colour');
+      expect(t.colour, const Color(0xFFC8141E));
+    });
+
+    test('"preview": "half" shows the left half', () async {
+      final catalog = await load({
+        'assets/templates/a.png': portrait,
+        'assets/templates/a.json': sidecar(preview: 'half'),
+      });
+      expect(catalog.templates.single.layout.previewFull, isFalse);
+    });
+
+    test('lists JPG frames; a name without a number is design 0', () async {
+      final catalog = await load({
+        'assets/templates/candle.jpg': frameImage(1200, 1800, jpg: true),
+        'assets/templates/candle.json': sidecar(),
+      });
+      expect(catalog.templates.single.asset, 'assets/templates/candle.jpg');
+      expect(catalog.templates.single.designNumber, 0);
+    });
+
+    test('mixes legacy and JSON frames, grouped by photo count', () async {
+      final catalog = await load({
+        'assets/templates/b_new.png': portrait,
+        'assets/templates/b_new.json': sidecar(),
+        'assets/templates/a_new.png': portrait,
+        'assets/templates/a_new.json': sidecar(),
+        'assets/templates/photo_frame_horizontal_01.png': frameImage(
+          1800,
+          1200,
+        ),
+      });
+      expect(catalog.selectionCounts, [2, 4]);
+      expect(catalog.forSelectionCount(4).map((t) => t.name), [
+        'a_new',
+        'b_new',
+      ], reason: 'path order; the first is the default');
+      final legacy = catalog.forSelectionCount(2).single;
+      expect(legacy.layout, same(FrameLayout.grid2x2));
+      expect(legacy.layout.previewFull, isFalse);
+      expect(legacy.swatchAsset, 'assets/swatches/swatch_horizontal_01.png');
       expect(catalog.forSelectionCount(3), isEmpty);
     });
 
-    test('colours at (10,10) match the sampled values', () {
-      const navy = Color(0xFF162D3E);
-      const red = Color(0xFF82151C);
-      const green = Color(0xFF083F1F);
-      const byDesign = {1: navy, 2: navy, 3: red, 4: red, 5: green, 6: green};
-      for (final t in catalog.templates) {
-        expect(t.colour, byDesign[t.designNumber], reason: t.asset);
-      }
+    test('only 4-photo frames → counts [4]', () async {
+      final catalog = await load({
+        'assets/templates/a.png': portrait,
+        'assets/templates/a.json': sidecar(),
+      });
+      expect(catalog.selectionCounts, [4]);
+      expect(catalog.forSelectionCount(2), isEmpty);
     });
 
-    test('design numbers and per-orientation swatch paths', () {
-      String swatchOf(String suffix) => catalog.templates
-          .firstWhere((t) => t.asset.endsWith(suffix))
-          .swatchAsset;
-      final v4 = catalog.templates.firstWhere(
-        (t) => t.asset.endsWith('vertical_04.png'),
-      );
-      expect(v4.designNumber, 4);
-      expect(
-        swatchOf('vertical_04.png'),
-        'assets/swatches/swatch_vertical_04.png',
-      );
-      expect(
-        swatchOf('horizontal_01.png'),
-        'assets/swatches/swatch_horizontal_01.png',
-      );
+    Future<void> expectError(Map<String, Object> files, String message) =>
+        expectLater(
+          load(files),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains(message),
+            ),
+          ),
+        );
+
+    test('rejects a frame that is not 4×6 at 300 DPI', () async {
+      await expectError({
+        'assets/templates/a.png': frameImage(1066, 1600),
+        'assets/templates/a.json': sidecar(),
+      }, 'assets/templates/a.png is 1066×1600');
     });
 
-    test('every frame has its swatch image in the bundle', () async {
-      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
-      final assets = manifest.listAssets().toSet();
-      for (final t in catalog.templates) {
-        expect(assets, contains(t.swatchAsset), reason: t.asset);
-      }
+    test('rejects a legacy frame of the wrong size', () async {
+      await expectError({
+        'assets/templates/photo_frame_vertical_01.png': frameImage(1066, 1600),
+      }, 'needs 1200×1800');
+    });
+
+    test('rejects bad JSON, naming the file', () async {
+      await expectError({
+        'assets/templates/a.png': portrait,
+        'assets/templates/a.json': '{"photos": 4,',
+      }, 'assets/templates/a.json: not valid JSON');
+      await expectError({
+        'assets/templates/a.png': portrait,
+        'assets/templates/a.json': '[]',
+      }, 'must be a JSON object');
+    });
+
+    test('rejects a missing or wrong "photos"', () async {
+      await expectError({
+        'assets/templates/a.png': portrait,
+        'assets/templates/a.json': sidecar(photos: null),
+      }, '"photos" must be a whole number');
+      await expectError({
+        'assets/templates/a.png': portrait,
+        'assets/templates/a.json': sidecar(photos: 9),
+      }, '"photos" must be between 1 and 8');
+      await expectError({
+        'assets/templates/a.png': portrait,
+        'assets/templates/a.json': sidecar(photos: 0),
+      }, '"photos" must be between 1 and 8');
+    });
+
+    test('rejects missing or malformed slots', () async {
+      await expectError({
+        'assets/templates/a.png': portrait,
+        'assets/templates/a.json': sidecar(slots: null),
+      }, '"slots" must be a non-empty list');
+      await expectError({
+        'assets/templates/a.png': portrait,
+        'assets/templates/a.json': sidecar(
+          slots: [
+            [1, 2, 3],
+          ],
+        ),
+      }, 'slot 0 must be [x, y, width, height]');
+      await expectError({
+        'assets/templates/a.png': portrait,
+        'assets/templates/a.json': sidecar(
+          slots: [
+            [0, 0, 10.5, 10],
+          ],
+        ),
+      }, 'slot 0 must be');
+    });
+
+    test('rejects a slot outside the frame', () async {
+      await expectError({
+        'assets/templates/a.png': portrait,
+        'assets/templates/a.json': sidecar(
+          photos: 1,
+          slots: [
+            [800, 0, 500, 300],
+          ],
+        ),
+      }, 'slot 0 PhotoSlot(800, 0, 500×300) is outside the 1200×1800 frame');
+    });
+
+    test('rejects an unknown "preview"', () async {
+      await expectError({
+        'assets/templates/a.png': portrait,
+        'assets/templates/a.json': sidecar(preview: 'quarter'),
+      }, '"preview" must be "full" or "half"');
     });
   });
 }

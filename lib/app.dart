@@ -395,6 +395,8 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
 
   Future<ui.Image> _buildPreview(FrameTemplate t, List<String> photos) async {
     final composite = await widget.composer.compose(t, photos);
+    // Frames whose two strips differ show the whole sheet.
+    if (t.layout.previewFull) return composite;
     try {
       return await widget.composer.previewStrip(composite);
     } finally {
@@ -435,6 +437,7 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
           buildSheet: () =>
               widget.composer.compose(_selection!.template, _selection!.photos),
           printSheet: _printSheet,
+          previewFull: _selection!.template.layout.previewFull,
           onBack: () => setState(() => _screen = _Screen.selection),
           onStartOver: _toTitle,
           // Nothing to share (GIF and Drive both off) → the print popup.

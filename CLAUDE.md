@@ -17,11 +17,16 @@ Canon SELPHY CP1500 printer(s).
 
 ```bash
 flutter pub get
-flutter run -d macos          # primary dev target (desktop kiosk); also windows for printing
+tool/flutter.sh run -d macos  # primary dev target (desktop kiosk); also windows for printing
 flutter analyze
-flutter test
+tool/flutter.sh test test --timeout 60s
 dart format .
 ```
+
+**On macOS, run builds and tests through `tool/flutter.sh`, Claude included.** It runs flutter
+with a fixed `PATH`/`TMPDIR`, so the OpenCV native build cache survives across terminals,
+editors and Claude's shell (see "OpenCV build cache" under step 23). `flutter analyze`,
+`pub get` and `dart format` don't build native code and need no wrapper.
 
 Lints: `flutter_lints` via `analysis_options.yaml`, which also excludes `build/` and the
 platform folders. **Flutter ≥3.47 (Dart `^3.13.0`) is required**: `material_ui` needs 3.47 and
@@ -63,7 +68,8 @@ import is deprecated. `dart fix --apply` migrates stray imports.
    - The preview strip (480×640 box) is the **left half** of the full composite.
    - "Start over" goes to the title screen. "Next" goes to the print screen.
 4. **Print screen**:
-   - Shows the preview strip, a "Number of prints" stepper (starts at 2, min 2, step 2, no max),
+   - Shows the preview strip, a "Number of prints" stepper (starts at 2, min 2, step 2, no max;
+     **Flutter since 2026-12-05: 1 / min 1 / step 1, one whole sheet each**),
      plus **Back**, **Print Photo**, and **Start over** buttons.
    - Print saves `final_composite_<YYYYmmdd_HHMMSS>.png` into the session folder with DPI
      preserved (default 300). It then sends it to the printer with `copies = prints / 2`,
@@ -72,6 +78,9 @@ import is deprecated. `dart fix --apply` migrates stray imports.
 5. Returning to the title screen resets the session, camera screen, and selection state.
 
 ## Compositing algorithm (must match exactly)
+
+**Step 25:** frames can also describe themselves in a `.json` file next to the image (slots,
+photo count, preview). Python's frames and rules below still apply to frames without one.
 
 Templates are 300 DPI PNGs in `resources/templates/v0.1/`:
 - `Photo Frame Horizontal-0[1-6].png`: **1800×1200**, 4 slots.
@@ -97,7 +106,8 @@ Fit each photo to its slot with cover scaling: `scale = max(slotW/w, slotH/h)`. 
 **center-crop** to exactly `slotW×slotH`. Python used Lanczos to upscale and area interpolation
 to downscale. Flutter decodes at reduced size and then draws with `FilterQuality.high`.
 
-Preview strip: the left half (`width ~/ 2`) of the composite. Python first rebuilt the composite
+Preview strip: the left half (`width ~/ 2`) of the composite (step 25: JSON frames show the
+whole sheet by default). Python first rebuilt the composite
 from `photos + photos`, but that is identical to the `i % length` rule, so Flutter reuses the one
 composite.
 
@@ -129,10 +139,15 @@ config file or settings screen.
 
 | Token | Value |
 |---|---|
-| Primary (deep red) | `#81151B` (hover `#B82424` / `#A01E1E`, pressed `rgb(100,15,20)`) |
-| Accent (gold) | `#C9A961`, used for text, borders, and selected outlines |
-| Screen background | `#FFFFFF` + `resources/UI Asset/UI Background (Solid Colour)-01.png` scaled to fill |
-| Font | Impact (bold) for buttons and counters; `resources/fonts/DynaPuff-VariableFont_wdth,wght.ttf` is available |
+| Primary (red) | **Step 24:** `#A12F35` = oklch(0.48 0.15 22); hover oklch(0.54 …) `#B54245`, pressed oklch(0.41 …) `#8A1522`. Python: `#81151B` |
+| Accent (gold) | **Step 24:** `#DEB866` = oklch(0.8 0.11 85), used for text, borders, and selected outlines. Python: `#C9A961` |
+| Pine green | **Step 24:** `#095C34` = oklch(0.42 0.1 155), from the tree artwork |
+| Screen background | **Step 24:** warm white `#FDFAF4` = oklch(0.985 0.008 80) + the background image on the title screen. Python: `#FFFFFF` |
+| Font | **Step 24: DynaPuff (bundled) everywhere.** Python: Impact (bold) |
+
+The bullets below describe the **Python** shapes. Step 24 (below) changed START and
+the countdown to the user's hand-drawn trees; the other widgets keep their Python shapes with
+the new colours and font until their artwork arrives.
 
 - **DecorativeButton** (START): solid red fill with **concave (inward) 10 px quarter-circle
   corners**. It has an inner gold 3 px outline inset by 5 px following the same shape, plus gold
@@ -191,7 +206,7 @@ declined pulling the title screen forward.
 Every step ends with this checklist:
 1. `dart format lib test test_preview`
 2. `flutter analyze`
-3. `flutter test test --timeout 60s`. The whole suite has been green since step 19 (160 tests at step 22e, 172 at step 22g, 180 at 23b, 194 at 23c, 211 at 23e, 223 after the first real-run fixes).
+3. `tool/flutter.sh test test --timeout 60s`. The whole suite has been green since step 19 (160 tests at step 22e, 172 at step 22g, 180 at 23b, 194 at 23c, 211 at 23e, 223 after the first real-run fixes, 248 at step 24, 266 at step 25, 263 after installing the new frames, 262 with prints = sheets).
 4. **No preview renders or mock-ups any more (user's request, step 19).** Check visible work by
    running the app with `flutter run -d macos`, which always uses the real camera. The existing
    `test_preview/` renders are kept but no longer extended.
@@ -449,7 +464,8 @@ Every step ends with this checklist:
 - Tests: `test/config/templates_test.dart`:
   - Filename rule, count → layout, the exact slot tables, and slots inside frames.
   - With the real assets: 12 frames, 6 per count, the default, the colours, the swatch paths,
-    and that every swatch exists.
+    and that every swatch exists. **(Replaced in step 25: the old frames are no longer
+    installed; see "Flexible frame templates".)**
 - **Stale test assets gotcha:** after moving or renaming assets, `flutter test` can keep serving
   old files from `build/unit_test_assets/`. Delete that folder; don't run `flutter clean`,
   which would also wipe `build/preview/`.
@@ -1010,7 +1026,15 @@ Every step ends with this checklist:
     dependency.
 - **HTTP contract** (also in README → "Printing: a separate print server"):
   `POST {server}/print?copies=<sheets>&name=<job>`, with `Content-Type: image/png` and the sheet
-  **as composed (not rotated)**. A 2xx reply means OK; anything else becomes a
+  **as composed (not rotated)**. **Changed 2026-12-05 to the user's real server:** a
+  `multipart/form-data` POST to `{server}/print` with fields `file` (the PNG, filename
+  `<job>.png`) and `copies` (sheets), i.e. `curl -X POST host/print -F "file=@…" -F "copies=2"`.
+  `NetworkPrinterService.formBody` builds it by hand (no `http` dependency, fixed boundary
+  string); the test parses the form.
+- **Prints = sheets (user's decision, 2026-12-05):** the preview shows the whole sheet, so the
+  "Number of prints" stepper starts at **1, min 1, step 1**, and `copies` = prints.
+  `PrinterService.copiesFor` (Python's `prints ÷ 2`) was removed. Supersedes the step 21
+  stepper (2 / min 2 / step 2) and the "copies = prints / 2" rule in the user flow. A 2xx reply means OK; anything else becomes a
   `PrinterException` carrying the server's text. Timeouts: connect 5 s, whole request 30 s.
   "Not reachable" and "did not answer" messages are specific.
 - **Build-time choice** (`lib/app.dart`):
@@ -1269,12 +1293,177 @@ Every step ends with this checklist:
   lists, a USB webcam, a `CAMERA_NAME` override of an ignored camera, Windows names, iPad USB-C) and the caption
   test.
 - **Not run yet** (as of writing): the full test suite. See the OpenCV cache note below.
-- **OpenCV build cache gotcha:** `hooks_runner` keys each cached native build on the
-  **`PATH`, `HOME` and `TMPDIR`** values (`.dart_tool/hooks_runner/dartcv4/*/dependencies.dependencies_hash_file.json`).
-  A `flutter test`/`build` from Claude's shell (a different env from the user's terminal)
-  invalidates the user's cache, which means a 10–15 min OpenCV recompile, and the other way
-  round. Debug and release are cached separately, per architecture. Run flutter commands with
-  the user's `PATH`/`TMPDIR`, or let the user run them.
+- **OpenCV build cache:** `hooks_runner` keys each cached native build on the
+  **`PATH`, `HOME` and `TMPDIR`** values (`.dart_tool/hooks_runner/dartcv4/*/dependencies.dependencies_hash_file.json`;
+  the full command with its env is at the top of each entry's `stdout.txt`).
+  - Each build type has its own entry (macOS debug, release, per architecture). An env
+    change rebuilds that entry from source: 10–15 min. `flutter test` doesn't wait on it
+    (the full suite ran in ~25 s right after a `PATH` change); the rebuilds hit `run`/`build`.
+  - Checked on 2026-12-01: `HOME`/`TMPDIR` matched everywhere, but **`PATH` differed between
+    the user's terminals (Warp, VS Code), Claude's shell and Xcode** (the macOS app build runs
+    the hook inside Xcode, which prepends its own folders to flutter's `PATH`). So builds
+    rebuilt OpenCV whenever flutter ran from a different place.
+  - **Fix: `tool/flutter.sh`** passes a fixed `PATH` (the flutter folder, `/opt/homebrew/bin`
+    if present, `/usr/local/bin` for CMake, the system folders) and `getconf
+    DARWIN_USER_TEMP_DIR` as `TMPDIR`. Xcode's prefix is constant, so app builds are stable too.
+    MacPorts (`/opt/local`) is left out on purpose.
+  - Editors that launch flutter themselves (VS Code's run button) bypass the script and can
+    still trigger a rebuild.
+- **Prebuilt OpenCV in the repo (2026-12-05, user's request: "link the finished build").**
+  - `third_party/opencv-dartcv-4.12.0/` holds OpenCV 4.12.0 `core` + `imgproc` static libs for
+    `macos-x64` and `macos-arm64` (36 MB), copied from finished hook builds, plus a wrapper
+    `OpenCVConfig.cmake` that picks one by `CMAKE_OSX_ARCHITECTURES`. Its README explains how to
+    refresh it.
+  - `pubspec.yaml` → `hooks.user_defines.dartcv4.macos.opencv_dir` points there, so the hook only
+    compiles dartcv's small wrapper: **a cache miss now costs ~1 min, not 10–15**.
+  - **The path must be absolute**: dartcv4 passes it to CMake unchanged, and `find_package`
+    ignores a relative `OpenCV_DIR` (tested). On another Mac or checkout, change it or delete the
+    `macos:` block. Windows/iPad/Android are unaffected (key is per OS).
+  - `OpenCVModules-release.cmake` had file checks removed for libs never built (libwebp, libpng,
+    protobuf, quirc).
+  - **Changing user_defines does not change the hooks cache id.** An entry left over from a
+    from-source build keeps its CMake cache and finds its own stale `install/` OpenCV. Delete
+    `.dart_tool/hooks_runner/{dartcv4,shared/dartcv4/build}/<id>` after switching.
+
+### Cuter "three trees" UI (step 24, user-requested)
+- **Why:** the event theme is "three trees", and the user wanted the UI cuter. The frames are
+  unchanged; this covers the UI only.
+- **Process:**
+  - Palettes and button ideas were compared on a private page
+    (https://claude.ai/artifact/UyeWMb2etuyeZknDAvx7Pp).
+  - The user chose **red, gold and green** and **trees for START, gift boxes for the other
+    buttons**, and **draws the artwork themselves**. Missing art uses placeholders (the old
+    widgets in the new colours).
+- **Colours (`lib/theme/app_theme.dart`, `lib/theme/oklch.dart`):**
+  - Chosen in OKLCH, as the user asked. `oklch(l, c, h)` converts like CSS and lowers chroma to
+    fit sRGB.
+  - `AppColors` stay `const` hex (widgets use them in const constructors).
+    `test/theme/app_theme_test.dart` pins each one to its OKLCH value. Hover and pressed shades
+    change only L. Added `AppColors.pine`.
+- **Font:** `AppFonts.display = 'DynaPuff'` (bundled variable font), with no fallback. Variable
+  fonts ignore `fontWeight`, so `AppText`'s base style sets `FontVariation('wght', 700)`.
+- **Artwork (`assets/ui/buttons/`, registered in `pubspec.yaml`):**
+  - The user exports PNGs on a 2388×1668 iPad canvas. **Claude trims the empty transparent
+    border** and scales to ~2× the on-screen size. Without trimming, Flutter lays out the whole
+    canvas: the art shows small and off-centre, and the invisible margin catches taps.
+  - Trimmed with stdlib Python (no PIL on this Mac) to find the alpha bounding box, then
+    `sips --cropOffset y x -c h w` and `sips -Z`. Originals are kept outside the repo.
+  - `start_trees.png` 1600×796; `timer_tree.png` 474×720.
+- **`TreeStartButton` (`lib/widgets/tree_start_button.dart`)** replaces `DecorativeButton` on the
+  title screen.
+  - It's 760 wide, bottom-centre, 80 px from the bottom as before.
+  - A code-drawn red ribbon (`RibbonPainter`: notched tails and a gold inset outline) carries
+    the label across the trunks; the artwork has no banner.
+  - Hover scales it to 1.03 and pressing to 0.95, with a darker ribbon. Disabled is 50 % opacity.
+  - **`DecorativeButton` is kept** (with its tests), unused, in case the user wants it back.
+- **`TreeTimer` (`lib/widgets/tree_timer.dart`)** replaces the circle timer on the camera screen.
+  - The tree is **220 high** (user: 160 was too small) in an `OverflowBox`, so it overhangs
+    the 160 px top bar into the margin above and the gap below; the preview doesn't move.
+    The seconds sit in a red, gold-ringed circle (0.42 × the height) on the lower branches.
+  - The number pops (1.25 → 1, 300 ms, `easeOutBack`) on each tick.
+  - "Time's up!" still uses `BadgeLabel.timer(seconds: null)`.
+- **Backgrounds:** the camera, selection, print and share screens now use
+  `AppBackgrounds.transparent` (gold line art with the church logo; user's request). Python left
+  them plain white. The title screen keeps `AppBackgrounds.solid`.
+  **Removed again on 2026-12-05 (user's request, after the gift/gingerbread/bauble art went in):**
+  those four screens are plain warm white (`AppColors.background`) again. `AppBackgrounds.transparent`
+  and its PNGs are kept, unused, in case it comes back (one line per screen:
+  `background: AppBackgrounds.transparent`).
+- **Gift, gingerbread and bauble art (2026-12-05).** Exported transparent on the iPad canvas,
+  trimmed to the drawing (originals in `~/Downloads/designs/ui_originals/`):
+  `gift_button.png` 613×554, `gingerbread.png` 1089×839, `bauble.png` 252×300.
+  - **Gift button: tried and reverted (user's choice, same day).** `ThemedButton` is the red/gold
+    rounded button again (step 4 + step 24 colours); `gift_button.png` stays in the folder,
+    unused. The selection screen's Start Over / Next are stacked again, the print screen's row is
+    a plain `Row` again.
+  - **Stepper −/+ = baubles** (84×100, symbol centred on the ball, `Alignment(0, 0.16)`), hover
+    1.06 / pressed 0.92, disabled 40 %. **Value box = the gingerbread house** (169×130), the number
+    on the wall in `AppText.onGingerbread` (cream, dark brown outline).
+  - **Photo counter = the gingerbread house** (`BadgeLabel.counter`, new `BadgeShape.house`,
+    260×200): "Photos" over "N / 4". It overhangs the 160 px top bar (`OverflowBox`), like the
+    timer tree. Its text changed from "Photos: N / 4" to "N / 4" + "Photos" (tests updated).
+- **Not checked on screen yet:** the art's size and placement, and DynaPuff at each text size
+  (e.g. "Photos: 4 / 4" in the counter). Check with `tool/flutter.sh run -d macos`.
+
+### Flexible frame templates (step 25, user-requested; plan: `~/.claude/plans/i-have-a-new-purrfect-rivest-of-0c5fe185-6286-4741-84c0-3c59c70f2146.md`)
+- **Why:** the user has new designs ("OCC Christmas Strips", 7 of them) with different slot
+  positions, and wants to switch frames in and out without code changes.
+- **User's decisions:**
+  - **Strips only.** Every frame is a 4×6 sheet cut into 2 strips; printing (copies = prints ÷ 2)
+    and the stepper (2, step 2) are unchanged. A "full 4×6 sheet" kind was proposed and dropped.
+  - **The designer exports at 1200×1800, 300 DPI.** The fixed 4×6 @ 300 DPI rule stays; frames
+    of any other size are rejected. (The first exports were 1066×1600 @ 267 DPI.)
+  - **Show the whole sheet as the preview for the new frames.** Their left and right strips have
+    different artwork. Old frames keep the left half.
+  - **No swatch images for new frames yet**: they show the plain colour circle.
+  - **The user moves frames in and out of `assets/templates/` by hand.**
+  - Hint text with only 4-photo frames: **"Select the print order of the 4 photos"** (user's
+    wording).
+- **`lib/config/templates.dart`:**
+  - `FrameLayout` is a class now, not an enum. `grid2x2` / `strip2x4` are `static const` (the
+    pinned Python tables), listed in `FrameLayout.legacy`; `isLegacy` checks identity.
+    `displayText` and the static `forSelectionCount` were dropped.
+  - JSON sidecar `<frame name>.json`: `{"photos": n, "slots": [[x,y,w,h], …], "preview":
+    "full"|"half"}` (preview optional, default full). `FrameLayout.fromJson(json, size:,
+    source:)` validates (object, int photos 1..slots, int slots inside the frame, preview value)
+    and throws `FormatException` naming the file.
+  - `TemplateCatalog.load()` lists `.png`/`.jpg`/`.jpeg` (and ignores `.json`). With a JSON the
+    image must be 1200×1800 or 1800×1200; without one, the Python filename rule and size apply.
+    All errors are `StateError`s naming the file.
+  - `catalog.selectionCounts` (sorted distinct photo counts). `forSelectionCount` uses
+    `layout.photosToSelect`.
+  - `FrameTemplate.swatchAsset` is **nullable** (null for JSON frames, so `occ_strips_01` doesn't
+    pick up the old `swatch_vertical_01.png`); `FrameSwatch.swatch` is nullable to match.
+    `designNumber` is 0 when the name has no trailing number; `FrameTemplate.name` = file name
+    without extension (used in the swatch's semantics label then).
+- **Preview:** `FrameLayout.previewFull`. The shell's `_buildPreview` returns the composite
+  itself when it's set; `PrintScreen(previewFull:)` then shows the whole sheet
+  (`RawImage(fit: contain)`, key `print-preview`) instead of the left-half crop. The selection
+  screen already contain-fits any preview.
+- **Selection screen:** the hint comes from `selectionHint(counts)` (top-level, tested): one
+  count *n* → "Select the print order of the *n* photos"; several → "Select 2 or all 4 photos".
+  While the count is invalid, the dimmed swatch row shows the **smallest available count's**
+  frames (it was hard-coded to 2, which is empty with only 4-photo frames).
+- **Slot finder: `tool/find_slots/`**, its **own Dart package** (only `image`). `dart run` in the
+  app package would run the native build hooks and start a 10–15 min OpenCV build (it did, and
+  was stopped). Usage: `cd tool/find_slots && dart run find_slots <frame> > <frame>.json`. It
+  finds near-white (≥240) column bands, then white rows across each band, then exact edges.
+  Checked: it reproduces the Python tables exactly on `photo_frame_vertical_01` and
+  `photo_frame_horizontal_02`; on the new 1200×1800 designs it finds 8 windows of ~509×341
+  (x 45 / 645, y 86 / 459 / 832 / 1205).
+- **Installed frames (user's decision):** the 7 designer exports, under the designer's names
+  (`assets/templates/OCC-Christmas-Strips-N-<name>-margin5px.jpg`; design 7 ends `-margin.jpg`),
+  1200×1800 (their DPI tag says 267; harmless, output is always 300 DPI). Each has a `.json` from
+  `find_slots` (8 windows, ~508×342; design 7's are 505 wide). The names have no trailing number,
+  so `designNumber` is 0 and swatch labels use the file name. Default frame = design 1 (path order).
+  - **Without the JSON these would load silently as the legacy strip** (they're 1200×1800, so
+    the size check passes) and photos would miss the windows. Always add the JSON.
+  - The earlier staged set in `~/Downloads/designs/app_ready/` was measured on older exports:
+    don't use it.
+- **The 12 old `photo_frame_*.png` frames were moved out** to `~/Downloads/designs/old_templates/`
+  (user: "remove them but put in a temp folder first"); they're also in git history. Moving them
+  back works with no code change (legacy rule). With only 4-photo frames, guests can't pick 2
+  photos any more and the hint reads "Select the print order of the 4 photos".
+  `assets/swatches/` was **kept** (tiny; `selectable_image_test.dart` uses it, and the old frames
+  need it if restored).
+- Tests: 263 in total. **Tests no longer depend on the installed artwork**, except one group:
+  - `test/support/fake_bundle.dart`: `FakeBundle` (manifest + files), `frameImage()` (solid
+    PNG/JPG via `image`), and `legacyFrameBundle()` (synthetic `photo_frame_horizontal_01` /
+    `vertical_01`). `composite_service_test.dart` and `print_pipeline_test.dart` load the catalog
+    and `CompositeService(bundle:)` from it, so the pinned Python layouts stay tested.
+  - `templates_test.dart` "installed frames" group checks what's in `assets/templates/`: 7 frames,
+    sorted, each with a JSON, non-legacy, 4 photos, 1200×1800, 8 slots, full preview, no swatch;
+    counts `[4]`. **Update its numbers when frames are swapped.**
+  - Also: JSON parsing, preview, JPG, mixed catalog, every error (FakeBundle);
+    `selection_screen_test.dart`: the 4-only hint, swatches while invalid, selecting each JSON
+    frame, `selectionHint`; `print_screen_test.dart`: half vs whole sheet;
+    `composite_service_test.dart`: a JSON layout composes into its own slots.
+- **Slots hand-tuned (2026-12-05, user's request):** in every frame's JSON, slot 1 starts at
+  **[41, 84]** and every slot grew by the same amount up/left (top-left moved by slot 1's shift,
+  bottom-right kept), so photos cover the white window edges. **Don't regenerate these JSONs
+  with `find_slots`**: it would undo this.
+- **Not run on screen yet** with the new frames installed: check that the longer hint fits at
+  DynaPuff 32 px, and that photos sit in the windows.
 
 ### Pre-existing issue (resolved in step 19)
 - The template `test/widget_test.dart` (a broken counter test) was replaced by an app-shell
@@ -1306,6 +1495,8 @@ Every step ends with this checklist:
 | 21 | `lib/screens/print_screen.dart` | done |
 | 22 | App shell finishing (`lib/app.dart`) — see list below | done (22a–22g) |
 | 23 | Hand-gesture capture (23a–23e done; needs a real-palm check on the Mac and the iPad) | in progress |
+| 24 | Cuter "three trees" UI: OKLCH colours, DynaPuff, hand-drawn START and timer (see below) | in progress (baubles + gingerbread wired in, gift button reverted; on-screen check pending) |
+| 25 | Flexible frame templates: JSON sidecars, full-sheet preview, slot finder (see above) | done (OCC frames installed; old frames moved out; on-screen check pending) |
 
 
 **Step 22 candidates.** These are open items collected in earlier steps; the user decides which

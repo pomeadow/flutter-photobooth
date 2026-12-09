@@ -40,7 +40,10 @@ void main() {
   late int startOvers;
   Completer<void>? gate;
 
-  Future<void> pumpScreen(WidgetTester tester) async {
+  Future<void> pumpScreen(
+    WidgetTester tester, {
+    TemplateCatalog? frames,
+  }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -53,7 +56,7 @@ void main() {
       MaterialApp(
         home: SelectionScreen(
           photoPaths: photos,
-          catalog: catalog,
+          catalog: frames ?? catalog,
           imageFor: (_) => MemoryImage(Uint8List.fromList(kTransparentImage)),
           buildPreview: (t, p) async {
             previews.add((frame: t.asset.split('/').last, photos: p));
@@ -204,6 +207,66 @@ void main() {
     await pumpScreen(tester);
     await tester.tap(find.text('Start Over'));
     expect(startOvers, 1);
+  });
+
+  group('JSON frames (only 4-photo strips)', () {
+    const strip = FrameLayout(
+      photosToSelect: 4,
+      size: Size(1200, 1800),
+      slots: [PhotoSlot(0, 0, 10, 10)],
+      previewFull: true,
+    );
+    final strips = TemplateCatalog([
+      for (final name in ['occ_a', 'occ_b', 'occ_c'])
+        FrameTemplate(
+          asset: 'assets/templates/$name.png',
+          layout: strip,
+          designNumber: 0,
+          colour: const Color(0xFFF4EEE4),
+        ),
+    ]);
+
+    testWidgets('hint asks for the print order; swatches show while invalid', (
+      tester,
+    ) async {
+      await pumpScreen(tester, frames: strips);
+      expect(
+        find.text('Select the print order of the 4 photos'),
+        findsOneWidget,
+      );
+      expect(
+        find.byType(FrameSwatch),
+        findsNWidgets(3),
+        reason: 'dimmed 4-photo family, not an empty 2-photo row',
+      );
+      final swatch = tester.widget<FrameSwatch>(find.byType(FrameSwatch).first);
+      expect(swatch.swatch, isNull, reason: 'plain colour circle');
+    });
+
+    testWidgets('each frame can be selected and rebuilds the preview', (
+      tester,
+    ) async {
+      await pumpScreen(tester, frames: strips);
+      for (final p in photos) {
+        await tap(tester, p);
+      }
+      expect(previews.last.frame, 'occ_a.png', reason: 'first is default');
+      for (final name in ['occ_b', 'occ_c']) {
+        await tester.tap(find.bySemanticsLabel('Frame $name'));
+        await tester.pump();
+        await tester.pump();
+        expect(previews.last.frame, '$name.png');
+      }
+      await tester.tap(find.text('Next'));
+      expect(nexts.single.template.name, 'occ_c');
+    });
+  });
+
+  test('selectionHint', () {
+    expect(selectionHint([2, 4]), 'Select 2 or all 4 photos');
+    expect(selectionHint([4]), 'Select the print order of the 4 photos');
+    expect(selectionHint([2]), 'Select the print order of the 2 photos');
+    expect(selectionHint([1, 2, 4]), 'Select 1, 2 or all 4 photos');
   });
 }
 

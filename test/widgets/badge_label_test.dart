@@ -9,7 +9,7 @@ Widget _wrap(Widget child) => MaterialApp(
 void main() {
   testWidgets('counter text matches Python format', (tester) async {
     await tester.pumpWidget(_wrap(BadgeLabel.counter(taken: 1, total: 4)));
-    expect(find.text('Photos: 1 / 4'), findsOneWidget);
+    expect(find.text('1 / 4'), findsOneWidget);
   });
 
   testWidgets('timer shows seconds, or "Time\'s up!" when null', (

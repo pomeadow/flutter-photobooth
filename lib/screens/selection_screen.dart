@@ -18,7 +18,8 @@ class Selection {
   final FrameTemplate template;
 }
 
-/// Builds the preview strip (left half of the composite) for a selection.
+/// Builds the preview for a selection: the left half of the composite (one
+/// strip), or the whole sheet for frames with `FrameLayout.previewFull`.
 /// The caller owns the returned image.
 typedef PreviewBuilder = Future<ui.Image> Function(
   FrameTemplate template,
@@ -30,13 +31,30 @@ typedef PreviewBuilder = Future<ui.Image> Function(
 /// Port of py-photobooth `ui/selection_screen.py`:
 /// - photos in a grid of 300×225 tiles, tap to toggle (gold border);
 /// - 2 selected → horizontal frames, 4 → vertical; first frame by default;
-/// - frame swatches + "Select 2 or all 4 photos";
-/// - preview strip 480×640; Next only when a preview is ready.
+/// - frame swatches + a hint built from the catalog's photo counts
+///   ("Select 2 or all 4 photos", or "Select the print order of the 4
+///   photos" when only one count exists);
+/// - preview 480×640 (strip or whole sheet); Next only when it's ready.
 ///
 /// Differences: the preview stays in memory (Python wrote
 /// `preview_strip_*.png` only to hand it to the print screen); swatches are
 /// dimmed while the count isn't 2 or 4; a newer tap supersedes a preview
 /// still being built.
+/// The selection screen's hint for the catalog's photo [counts]:
+/// - one count n → "Select the print order of the n photos";
+/// - several → "Select 2 or all 4 photos" (the last is "all").
+String selectionHint(List<int> counts) {
+  if (counts.isEmpty) return 'Select your photos';
+  if (counts.length == 1) {
+    final n = counts.single;
+    return n == 1
+        ? 'Select your photo'
+        : 'Select the print order of the $n photos';
+  }
+  final rest = counts.sublist(0, counts.length - 1).join(', ');
+  return 'Select $rest or all ${counts.last} photos';
+}
+
 class SelectionScreen extends StatefulWidget {
   const SelectionScreen({
     super.key,
@@ -79,11 +97,20 @@ class _SelectionScreenState extends State<SelectionScreen> {
       widget.catalog.forSelectionCount(_selected.length);
 
   /// Frames shown in the swatch row: the current count's family, or the
-  /// 2-photo family (dimmed) while the count is invalid — as Python did.
+  /// smallest count's family (dimmed) while the count is invalid — the
+  /// 2-photo family, as in Python, when it exists.
   List<FrameTemplate> get _swatchFrames {
     final frames = _frames;
-    return frames.isNotEmpty ? frames : widget.catalog.forSelectionCount(2);
+    if (frames.isNotEmpty) return frames;
+    final counts = widget.catalog.selectionCounts;
+    return counts.isEmpty
+        ? const []
+        : widget.catalog.forSelectionCount(counts.first);
   }
+
+  /// "Select 2 or all 4 photos", or with a single count n, "Select the
+  /// print order of the n photos" (tap order = slot order).
+  String get _hint => selectionHint(widget.catalog.selectionCounts);
 
   bool get _valid => _frames.isNotEmpty;
 
@@ -176,7 +203,6 @@ class _SelectionScreenState extends State<SelectionScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: DesignCanvas(
-        background: AppBackgrounds.transparent,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(60, 40, 60, 30),
           child: Column(
@@ -275,17 +301,16 @@ class _SelectionScreenState extends State<SelectionScreen> {
                           fallbackColor: t.colour,
                           selected: _valid && t == _template,
                           onTap: () => _chooseFrame(t),
-                          semanticLabel: 'Frame ${t.designNumber}',
+                          semanticLabel: t.designNumber > 0
+                              ? 'Frame ${t.designNumber}'
+                              : 'Frame ${t.name}',
                         ),
                     ],
                   ),
                 ),
               ),
               const SizedBox(height: 16),
-              Text(
-                'Select 2 or all 4 photos',
-                style: AppText.heading.copyWith(fontSize: 32),
-              ),
+              Text(_hint, style: AppText.heading.copyWith(fontSize: 32)),
             ],
           ),
         ),

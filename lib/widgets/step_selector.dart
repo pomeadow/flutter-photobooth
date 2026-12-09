@@ -82,7 +82,9 @@ class StepSelector extends StatelessWidget {
   }
 }
 
-/// 80×80 red button with a white − or +.
+/// The user's hand-drawn bauble (`assets/ui/buttons/bauble.png`) with a
+/// white − or + on the ball. Hover grows it a little, pressing shrinks it;
+/// disabled = 40 %.
 class _StepButton extends StatelessWidget {
   const _StepButton({
     required this.symbol,
@@ -90,35 +92,66 @@ class _StepButton extends StatelessWidget {
     required this.onPressed,
   });
 
+  static const asset = 'assets/ui/buttons/bauble.png';
+
+  /// bauble.png is 252×300; the ball (below the cap) is centred 58 % down.
+  static const size = Size(84, 100);
+  static const ballCentre = Alignment(0, 0.16);
+
   final String symbol;
   final String semanticLabel;
   final VoidCallback? onPressed;
 
   static final ButtonStyle _style = ButtonStyle(
-    fixedSize: const WidgetStatePropertyAll(Size(80, 80)),
-    minimumSize: const WidgetStatePropertyAll(Size(80, 80)),
+    fixedSize: const WidgetStatePropertyAll(size),
+    minimumSize: const WidgetStatePropertyAll(size),
     padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-    backgroundColor: WidgetStateProperty.resolveWith((states) {
-      if (states.contains(WidgetState.disabled)) {
-        return AppColors.red.withValues(alpha: 0.4);
-      }
-      if (states.contains(WidgetState.pressed)) return AppColors.redPressed;
-      if (states.contains(WidgetState.hovered)) return AppColors.redHover;
-      return AppColors.red;
-    }),
+    alignment: ballCentre,
+    backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
     foregroundColor: WidgetStateProperty.resolveWith(
       (states) => states.contains(WidgetState.disabled)
           ? Colors.white.withValues(alpha: 0.6)
           : Colors.white,
     ),
-    shape: const WidgetStatePropertyAll(
-      RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(10)),
-      ),
-    ),
     textStyle: WidgetStatePropertyAll(AppText.stepperButton),
     overlayColor: const WidgetStatePropertyAll(Colors.transparent),
     splashFactory: NoSplash.splashFactory,
+    backgroundBuilder: (context, states, child) {
+      final disabled = states.contains(WidgetState.disabled);
+      final scale = disabled
+          ? 1.0
+          : states.contains(WidgetState.pressed)
+          ? 0.92
+          : states.contains(WidgetState.hovered)
+          ? 1.06
+          : 1.0;
+      return AnimatedScale(
+        scale: scale,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOutBack,
+        child: Stack(
+          fit: StackFit.passthrough,
+          children: [
+            Positioned.fill(
+              child: Opacity(
+                opacity: disabled ? 0.4 : 1,
+                child: Image.asset(
+                  asset,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppColors.red,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            ?child,
+          ],
+        ),
+      );
+    },
   );
 
   @override
@@ -136,24 +169,47 @@ class _StepButton extends StatelessWidget {
   }
 }
 
-/// 120×80 read-only value display (Python's disabled QLineEdit).
+/// The count on the user's hand-drawn gingerbread house
+/// (`assets/ui/buttons/gingerbread.png`), written across the brown wall.
 class _ValueBox extends StatelessWidget {
   const _ValueBox({required this.value});
+
+  static const asset = 'assets/ui/buttons/gingerbread.png';
+
+  /// gingerbread.png is 1089×839.
+  static const size = Size(169, 130);
 
   final int value;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 120,
-      height: 80,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: AppColors.disabledFill,
-        border: Border.all(color: AppColors.red, width: 2),
-        borderRadius: const BorderRadius.all(Radius.circular(10)),
+    return SizedBox.fromSize(
+      size: size,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: Image.asset(
+              asset,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => const DecoratedBox(
+                decoration: BoxDecoration(color: AppColors.disabledFill),
+              ),
+            ),
+          ),
+          // The wall between the roof and the snow.
+          Positioned(
+            left: size.width * 0.1,
+            right: size.width * 0.1,
+            top: size.height * 0.3,
+            bottom: size.height * 0.26,
+            child: Center(
+              child: FittedBox(
+                child: Text('$value', style: AppText.onGingerbread(48)),
+              ),
+            ),
+          ),
+        ],
       ),
-      child: Text('$value', style: AppText.stepperValue),
     );
   }
 }

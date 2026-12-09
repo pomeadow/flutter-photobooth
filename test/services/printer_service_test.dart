@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -25,17 +26,37 @@ typedef Received = ({
   String path,
   Map<String, String> query,
   String? contentType,
+  String? boundary,
   Uint8List body,
 });
 
+/// One multipart/form-data field: its headers and raw value bytes.
+typedef FormPart = ({String headers, Uint8List value});
+
+/// Splits a multipart/form-data [body] into fields by name (latin1 keeps
+/// every byte, so binary file data survives).
+Map<String, FormPart> parseForm(Uint8List body, String boundary) {
+  final text = latin1.decode(body);
+  final parts = text.split('--$boundary');
+  expect(parts.last, '--\r\n', reason: 'closing boundary');
+  final fields = <String, FormPart>{};
+  for (final part in parts.sublist(1, parts.length - 1)) {
+    expect(part, startsWith('\r\n'));
+    expect(part, endsWith('\r\n'));
+    final content = part.substring(2, part.length - 2);
+    final split = content.indexOf('\r\n\r\n');
+    final headers = content.substring(0, split);
+    final name = RegExp(r'name="([^"]+)"').firstMatch(headers)!.group(1)!;
+    fields[name] = (
+      headers: headers,
+      value: Uint8List.fromList(latin1.encode(content.substring(split + 4))),
+    );
+  }
+  return fields;
+}
+
 void main() {
   group('rules', () {
-    test('copies = prints ÷ 2 (min 1), as in py-photobooth', () {
-      expect(PrinterService.copiesFor(2), 1);
-      expect(PrinterService.copiesFor(6), 3);
-      expect(PrinterService.copiesFor(1), 1);
-    });
-
     test('pngSize reads the header without decoding', () {
       final size = PrinterService.pngSize(fakePng(1800, 1200));
       expect([size.width, size.height], [1800, 1200]);
@@ -49,7 +70,7 @@ void main() {
   test('MockPrinterService records copies', () async {
     final mock = MockPrinterService();
     await mock.printSheet(fakePng(1800, 1200), prints: 4);
-    expect(mock.jobs.single.copies, 2);
+    expect(mock.jobs.single.copies, 4);
   });
 
   group('NetworkPrinterService (real local HTTP server)', () {
@@ -74,6 +95,7 @@ void main() {
           path: req.uri.path,
           query: req.uri.queryParameters,
           contentType: req.headers.contentType?.mimeType,
+          boundary: req.headers.contentType?.parameters['boundary'],
           body: body.takeBytes(),
         ));
         await respond(req);
@@ -84,24 +106,41 @@ void main() {
     Uri base([String path = '']) =>
         Uri.parse('http://127.0.0.1:${server.port}$path');
 
-    test('POST /print?copies&name with the PNG as-is', () async {
-      final png = fakePng(1800, 1200);
-      final result = await NetworkPrinterService(
-        server: base(),
-      ).printSheet(png, prints: 6, jobName: 'final_composite_20261121_101500');
+    test(
+      'POST /print as a form: file = the PNG as-is, copies = prints',
+      () async {
+        // Same request as: curl -X POST …/print -F "file=@…" -F "copies=3"
+        final png = fakePng(1800, 1200);
+        final result = await NetworkPrinterService(server: base()).printSheet(
+          png,
+          prints: 3,
+          jobName: 'final_composite_20261121_101500',
+        );
 
-      final req = received.single;
-      expect(req.method, 'POST');
-      expect(req.path, '/print');
-      expect(req.query, {
-        'copies': '3',
-        'name': 'final_composite_20261121_101500',
-      });
-      expect(req.contentType, 'image/png');
-      expect(req.body, png, reason: 'sent untouched (no rotation)');
-      expect(result.copies, 3);
-      expect(result.serverReply, 'queued');
-    });
+        final req = received.single;
+        expect(req.method, 'POST');
+        expect(req.path, '/print');
+        expect(req.query, isEmpty);
+        expect(req.contentType, 'multipart/form-data');
+        final form = parseForm(req.body, req.boundary!);
+        expect(form.keys, unorderedEquals(['file', 'copies']));
+        expect(utf8.decode(form['copies']!.value), '3');
+        expect(
+          form['file']!.headers,
+          allOf(
+            contains('filename="final_composite_20261121_101500.png"'),
+            contains('Content-Type: image/png'),
+          ),
+        );
+        expect(
+          form['file']!.value,
+          png,
+          reason: 'sent untouched (no rotation)',
+        );
+        expect(result.copies, 3);
+        expect(result.serverReply, 'queued');
+      },
+    );
 
     test(
       'server URL with a path / trailing slash still hits …/print',

@@ -125,12 +125,12 @@ void main() {
   ) async {
     await pumpScreen(tester);
     expect(find.text('10'), findsOneWidget);
-    expect(find.text('Photos: 0 / 4'), findsOneWidget);
+    expect(find.text('0 / 4'), findsOneWidget);
 
     await seconds(tester, 10);
     await settleCapture(tester);
     expect(saved, [1]);
-    expect(find.text('Photos: 1 / 4'), findsOneWidget);
+    expect(find.text('1 / 4'), findsOneWidget);
     expect(find.text('5'), findsOneWidget, reason: 'next countdown is 5 s');
 
     for (var i = 0; i < 3; i++) {
@@ -214,11 +214,11 @@ void main() {
     await seconds(tester, 10);
     await tester.pump();
     expect(find.textContaining("Couldn't save"), findsOneWidget);
-    expect(find.text('Photos: 0 / 4'), findsOneWidget);
+    expect(find.text('0 / 4'), findsOneWidget);
 
     await seconds(tester, 5);
     await settleCapture(tester);
-    expect(find.text('Photos: 1 / 4'), findsOneWidget);
+    expect(find.text('1 / 4'), findsOneWidget);
   });
 
   testWidgets('Capture button shoots now and restarts the countdown', (

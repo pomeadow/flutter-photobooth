@@ -34,7 +34,12 @@ class PrintScreen extends StatefulWidget {
     required this.onBack,
     required this.onStartOver,
     this.onPrinted,
+    this.previewFull = false,
   });
+
+  /// Show the whole sheet instead of its left half (one strip). For frames
+  /// whose two strips differ (`FrameLayout.previewFull`).
+  final bool previewFull;
 
   /// Builds the full composite. The screen owns and disposes the image.
   final Future<ui.Image> Function() buildSheet;
@@ -58,7 +63,7 @@ class _PrintScreenState extends State<PrintScreen> {
   ui.Image? _sheet;
   bool _failed = false;
   bool _printing = false;
-  int _prints = 2;
+  int _prints = 1;
 
   @override
   void initState() {
@@ -139,7 +144,6 @@ class _PrintScreenState extends State<PrintScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: DesignCanvas(
-        background: AppBackgrounds.transparent,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(60, 30, 60, 40),
           child: Column(
@@ -170,14 +174,15 @@ class _PrintScreenState extends State<PrintScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          // 480×640 fits both strip shapes (half of 1800×1200 = 900×1200
-          // → 480×640; half of 1200×1800 = 600×1800 → 213×640).
+          // 480×640 fits every shape: half of 1800×1200 = 900×1200 →
+          // 480×640; half of 1200×1800 = 600×1800 → 213×640; a whole
+          // 1200×1800 sheet → 427×640.
           SizedBox(width: 480, height: 640, child: _strip()),
           const SizedBox(width: 60),
           StepSelector(
             value: _prints,
-            min: 2,
-            step: 2,
+            min: 1,
+            step: 1,
             label: 'Number of prints',
             onChanged: (value) => setState(() => _prints = value),
           ),
@@ -186,7 +191,8 @@ class _PrintScreenState extends State<PrintScreen> {
     );
   }
 
-  /// Left half of the sheet — one guest strip, as it looks after cutting.
+  /// Left half of the sheet — one guest strip, as it looks after cutting —
+  /// or the whole sheet when [PrintScreen.previewFull].
   Widget _strip() {
     final sheet = _sheet;
     if (sheet == null) {
@@ -200,7 +206,16 @@ class _PrintScreenState extends State<PrintScreen> {
             : const CircularProgressIndicator(color: AppColors.gold),
       );
     }
+    if (widget.previewFull) {
+      return RawImage(
+        key: const Key('print-preview'),
+        image: sheet,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+      );
+    }
     return FittedBox(
+      key: const Key('print-preview'),
       child: SizedBox(
         width: sheet.width / 2,
         height: sheet.height.toDouble(),

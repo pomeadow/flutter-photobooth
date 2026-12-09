@@ -88,8 +88,9 @@ class FrameSwatch extends StatelessWidget {
     this.semanticLabel,
   });
 
-  /// Asset path of the swatch image (`FrameTemplate.swatchAsset`).
-  final String swatch;
+  /// Asset path of the swatch image (`FrameTemplate.swatchAsset`). Null =
+  /// no image: just the [fallbackColor] circle.
+  final String? swatch;
 
   /// Frame colour (sampled at pixel 10,10) used if [swatch] can't load.
   final Color fallbackColor;
@@ -122,14 +123,16 @@ class FrameSwatch extends StatelessWidget {
               child: ColoredBox(
                 // Shown behind the image while loading, and if it fails.
                 color: fallbackColor,
-                child: Image.asset(
-                  swatch,
-                  width: diameter,
-                  height: diameter,
-                  fit: BoxFit.cover,
-                  filterQuality: FilterQuality.medium,
-                  errorBuilder: (_, _, _) => const SizedBox.expand(),
-                ),
+                child: swatch == null
+                    ? const SizedBox.expand()
+                    : Image.asset(
+                        swatch!,
+                        width: diameter,
+                        height: diameter,
+                        fit: BoxFit.cover,
+                        filterQuality: FilterQuality.medium,
+                        errorBuilder: (_, _, _) => const SizedBox.expand(),
+                      ),
               ),
             ),
           ),

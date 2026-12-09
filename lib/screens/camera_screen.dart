@@ -265,7 +265,6 @@ class _CameraScreenState extends State<CameraScreen> {
     final status = _camera.status.value;
     return Scaffold(
       body: DesignCanvas(
-        background: AppBackgrounds.transparent,
         child: Padding(
           padding: const EdgeInsets.all(30),
           child: Column(
@@ -292,9 +291,13 @@ class _CameraScreenState extends State<CameraScreen> {
         Expanded(
           flex: 2,
           child: Center(
-            child: BadgeLabel.counter(
-              taken: _taken,
-              total: widget.photosToTake,
+            // Taller than the 160 px bar, like the timer tree.
+            child: OverflowBox(
+              maxHeight: BadgeLabel.houseSize.height,
+              child: BadgeLabel.counter(
+                taken: _taken,
+                total: widget.photosToTake,
+              ),
             ),
           ),
         ),

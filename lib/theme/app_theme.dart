@@ -86,6 +86,21 @@ class AppText {
     fontSize: 32,
     color: Colors.white,
   );
+
+  /// Text written on the gingerbread house (photo counter, print count):
+  /// cream with a dark brown outline, so it reads over the windows and icing.
+  static TextStyle onGingerbread(double fontSize) => _display.copyWith(
+    fontSize: fontSize,
+    color: const Color(0xFFFFF6E5),
+    shadows: [
+      for (final (dx, dy) in const [(-2, -2), (2, -2), (-2, 2), (2, 2)])
+        Shadow(
+          color: const Color(0xFF4A2511),
+          offset: Offset(dx * 1.0, dy * 1.0),
+        ),
+      const Shadow(color: Color(0x99000000), blurRadius: 6),
+    ],
+  );
 }
 
 class AppTheme {

@@ -30,7 +30,11 @@ void main() {
   bool failSheet = false;
 
   /// [share] false = no GIF/QR to share → the "Sent to print" popup.
-  Future<void> pumpScreen(WidgetTester tester, {bool share = true}) async {
+  Future<void> pumpScreen(
+    WidgetTester tester, {
+    bool share = true,
+    bool previewFull = false,
+  }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -54,6 +58,7 @@ void main() {
           onBack: () => backs++,
           onStartOver: () => startOvers++,
           onPrinted: share ? outcomes.add : null,
+          previewFull: previewFull,
         ),
       ),
     );
@@ -72,11 +77,11 @@ void main() {
       )
       .enabled;
 
-  testWidgets('shows title, preview and stepper starting at 2', (tester) async {
+  testWidgets('shows title, preview and stepper starting at 1', (tester) async {
     await pumpScreen(tester);
     expect(find.text('Your Photo is Ready!'), findsOneWidget);
     expect(find.text('Number of prints'), findsOneWidget);
-    expect(find.text('2'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
     // The strip is a bare RawImage; the background's is inside an Image.
     final strips = find
         .byType(RawImage)
@@ -86,17 +91,45 @@ void main() {
     expect(enabled(tester, 'Print Photo'), isTrue);
   });
 
+  testWidgets('legacy frames preview the left half (one strip)', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    final preview = find.byKey(const Key('print-preview'));
+    expect(
+      find.descendant(of: preview, matching: find.byType(ClipRect)),
+      findsOneWidget,
+    );
+    final box = tester.widget<SizedBox>(
+      find.descendant(of: preview, matching: find.byType(SizedBox)).first,
+    );
+    expect(box.width, 18, reason: 'half of the 36 px wide sheet');
+  });
+
+  testWidgets('previewFull shows the whole sheet', (tester) async {
+    await pumpScreen(tester, previewFull: true);
+    final preview = find.byKey(const Key('print-preview'));
+    expect(
+      find.descendant(of: preview, matching: find.byType(ClipRect)),
+      findsNothing,
+    );
+    final image = tester.widget<RawImage>(preview);
+    expect(image.image!.width, 36);
+    expect(image.fit, BoxFit.contain);
+    expect(tester.getSize(preview), const Size(480, 640));
+  });
+
   testWidgets('Print sends the chosen count, then reports success', (
     tester,
   ) async {
     await pumpScreen(tester);
     await tester.tap(find.bySemanticsLabel('Increase'));
     await tester.pump();
-    expect(find.text('4'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
 
     await tester.tap(find.text('Print Photo'));
     await tester.pumpAndSettle();
-    expect(printed, [4]);
+    expect(printed, [2]);
     expect(outcomes, [true]);
     expect(find.text('Sent to print'), findsNothing, reason: 'no popup');
   });
@@ -110,7 +143,7 @@ void main() {
     expect(enabled(tester, 'Printing…'), isFalse);
 
     await tester.tap(find.text('Printing…'), warnIfMissed: false);
-    expect(printed, [2], reason: 'double tap ignored');
+    expect(printed, [1], reason: 'double tap ignored');
 
     gate!.complete();
     await tester.pumpAndSettle();
@@ -146,7 +179,7 @@ void main() {
       await pumpScreen(tester, share: false);
       await tester.tap(find.text('Print Photo'));
       await tester.pumpAndSettle();
-      expect(printed, [2]);
+      expect(printed, [1]);
       expect(find.text('Sent to print'), findsOneWidget);
 
       await tester.tap(find.text('OK'));
@@ -163,7 +196,7 @@ void main() {
         await tester.tap(find.text('OK'));
         await tester.pumpAndSettle();
       }
-      expect(printed, [2, 2]);
+      expect(printed, [1, 1]);
     });
 
     testWidgets('printer error shows a message instead of crashing', (

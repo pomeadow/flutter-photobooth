@@ -1,0 +1,11 @@
+# Dev tool: finds the photo windows in a frame image (see bin/find_slots.dart).
+# Its own package so that running it doesn't trigger the app's native builds
+# (OpenCV via hand_detection takes 10–15 min).
+name: find_slots
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  image: ^4.13.1

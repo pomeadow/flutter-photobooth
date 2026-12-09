@@ -84,6 +84,17 @@ The app always uses the real camera. If none is found, the camera screen says so
 package (`hand_detection`) brings in OpenCV, which is downloaded and built natively once. Later
 builds are normal speed. No CocoaPods is needed.
 
+**On the dev Mac, macOS builds link a prebuilt OpenCV** from `third_party/opencv-dartcv-4.12.0/`
+(see its README), so they take about a minute. `pubspec.yaml` points to it by **absolute path**
+(`hooks: user_defines: dartcv4: macos: opencv_dir:`). On another Mac, change that path to where
+the repo is, or delete the `macos:` block to build OpenCV from source.
+
+**On a Mac, run flutter through `tool/flutter.sh`** (e.g. `tool/flutter.sh run -d macos`,
+`tool/flutter.sh test test`). The OpenCV build is cached per `PATH`, and every terminal, editor
+and tool has a different `PATH`, so plain `flutter` from a new place rebuilds OpenCV from source
+(another 10–15 min). The script always runs flutter with the same short `PATH`. After switching
+to it, expect one last rebuild per build type (debug, release, tests).
+
 Hand gestures make the Mac release app about **114 MB** (48 MB zipped), up from 44 MB.
 
 **The full guest flow works:**
@@ -228,22 +239,25 @@ shares copies round-robin across all connected Canon SELPHY CP1500s and rotates 
 portrait) runs as a small **print server**. The app sends it each finished sheet over the
 network. One print PC can serve every booth device, or it can run on the same machine.
 
-- **Contract** the print server must implement:
+- **Contract** (the print server's own; the app sends the same request as
+  `curl -X POST http://<print-pc>/print -F "file=@sheet.png" -F "copies=2"`):
   ```
-  POST http://<print-pc>:8765/print?copies=<sheets>&name=<job name>
-  Content-Type: image/png
-  <body: the 300-DPI sheet PNG, as composed — 1800×1200 or 1200×1800, not rotated>
+  POST <PRINT_SERVER>/print
+  Content-Type: multipart/form-data
+    file   = the 300-DPI sheet PNG, as composed — 1800×1200 or 1200×1800, not rotated
+             (filename final_composite_<time>.png)
+    copies = number of sheets
 
   → reply 2xx (optional text body)  = accepted
   → anything else (text body)        = error, shown to the guest as "Couldn't print"
   ```
-  `copies` is the number of **sheets**. The guest chooses strips, and each 4×6 sheet holds 2
-  (cut in half), so `copies = prints ÷ 2`. The sheet is also saved as
+  `copies` is the number of **sheets**: the guest's "Number of prints" (1, 2, 3…), since the
+  preview shows the whole sheet. The sheet is also saved as
   `final_composite_*.png` in the session folder before sending.
 - **Turning it on:** builds use a **mock printer** (logs only) unless built with:
   ```bash
   flutter build windows --release --dart-define=PRINTER=network --dart-define=PRINT_SERVER=http://192.168.1.50:8765
-  # same machine as the print server: PRINT_SERVER defaults to http://localhost:8765
+  # PRINT_SERVER is host + port, e.g. http://print-pc:80; default http://localhost:8765
   ```
 - **Network permissions** are already set up: macOS has outgoing network, and iPad has
   local-network HTTP. The first time on iPad, allow the "find devices on your local network"
@@ -292,13 +306,53 @@ privacy matters.
 
 | Folder | Contents | Rules |
 |---|---|---|
-| `assets/templates/` | Print frames | **Only frames go here.** Name them `photo_frame_horizontal_0N.png` (1800×1200) or `photo_frame_vertical_0N.png` (1200×1800), at 300 DPI. Any other PNG here, or a frame of the wrong size, stops the app loading frames. |
+| `assets/templates/` | Print frames | **Only frames (and their `.json` files) go here.** Every frame is a 4×6 in sheet at 300 DPI, **1200×1800 or 1800×1200**, PNG or JPG. New designs need a `.json` file: see [Adding a frame design](#adding-a-frame-design). Installed now: the 7 `OCC-Christmas-Strips-*.jpg` strips (4 photos each). The original frames (`photo_frame_horizontal_0N.png` / `photo_frame_vertical_0N.png`, moved out to `~/Downloads/designs/old_templates/`) work without a `.json` if put back. **A 1200×1800 frame without a `.json` loads as the old strip layout without any warning**, so always add one. Any other image here, a frame of the wrong size, or a wrong `.json` stops the app loading frames, with a message naming the file. |
 | `assets/swatches/` | Frame-picker circles | `swatch_horizontal_0N.png` / `swatch_vertical_0N.png`, **120×120**, square (the app masks them to a circle). The number matches the frame's. A missing swatch falls back to the frame's colour. |
+| `assets/ui/buttons/` | Hand-drawn buttons | `start_trees.png` (START: three pines; the app draws the red START ribbon across the trunks) and `timer_tree.png` (countdown; the app puts the number in a red circle on the lower branches). Transparent PNG, **cropped to the drawing** (an export with empty canvas around it shrinks the art on screen; Claude can trim it). About 2× the on-screen size: START shows ~760 px wide, the timer tree 160 px tall. `gift_button.png` (tried as the regular button, reverted: present but unused), `gingerbread.png` (photo counter and print count, text on the wall), `bauble.png` (− / + of the print count). Originals: `~/Downloads/designs/ui_originals/`. |
 | `assets/ui/` | Screen backgrounds, buttons | **Backgrounds: 16:9**, ideally 3840×2160 (1920×1080 minimum). Screens fill without distortion, so on a 4:3 iPad about 12.5 % is cropped from each side: keep logos and key artwork inside the **central 75 % of the width**. *(The current `background_solid.png` is 1.63:1 and cuts the top logo on 16:9 screens; a 16:9 re-export is pending.)* |
 | `assets/sounds/` | Bells and shutter `.wav` | |
-| `assets/fonts/` | DynaPuff (fallback font) | Impact is used from the system on macOS and Windows. |
+| `assets/fonts/` | DynaPuff | The app's font everywhere (variable font, drawn at weight 700). |
 
 To replace an image, overwrite the file with the same name, then fully restart the app.
+
+### Adding a frame design
+
+1. **Export the frame at 1200×1800 (portrait) or 1800×1200 (landscape) pixels**: 4×6 in at
+   300 DPI. PNG or JPG. Paint the photo windows plain white (the photos are drawn over them).
+   Each sheet is cut in half into 2 strips; the two halves may have different artwork.
+2. **Make its `.json` file** with the slot finder, which finds the white windows:
+
+   ```bash
+   cd tool/find_slots
+   dart run find_slots ~/path/to/my_frame.jpg > ~/path/to/my_frame.json
+   ```
+
+   It's a separate small package so it doesn't start the app's 10–15 min OpenCV build. The
+   result looks like this:
+
+   ```json
+   {
+     "photos": 4,
+     "slots": [[45, 86, 509, 341], [45, 459, 509, 341], …]
+   }
+   ```
+
+   - `photos`: how many photos the guest picks for this frame (the slot finder uses the number of
+     windows in the first column). Frames are offered for that count only.
+   - `slots`: each window as `[x, y, width, height]` in frame pixels, in print order: the left
+     column top to bottom, then the right column. Slot *i* gets photo *i* mod `photos`, so a
+     4-photo frame with 8 windows prints the 4 photos twice, once per strip.
+   - Optional `"preview": "half"`: show only the left strip as the preview. The default for
+     `.json` frames is the **whole sheet**, since the two strips may differ. The original frames
+     always show the left half.
+3. **Copy both files into `assets/templates/` with the same name**, e.g. `occ_strips_01.jpg` +
+   `occ_strips_01.json`. Remove frames you don't want offered.
+4. Fully restart the app, pick photos, and check that every photo sits in its window.
+
+On the selection screen the hint follows the frames: with only 4-photo frames it reads
+"Select the print order of the 4 photos" (the order of the taps is the print order). New frames
+appear as plain colour circles (the colour at pixel 10,10); swatch images for them aren't
+supported yet.
 
 ---
 
@@ -307,7 +361,7 @@ To replace an image, overwrite the file with the same name, then fully restart t
 ```bash
 dart format lib test test_preview
 flutter analyze
-flutter test test --timeout 60s   # all tests
+tool/flutter.sh test test --timeout 60s   # all tests (Mac; plain `flutter` elsewhere)
 ```
 
 - Tests use a fake camera (`test/support/fake_camera.dart`); the app itself doesn't.

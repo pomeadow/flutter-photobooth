@@ -10,6 +10,7 @@ import 'package:flutter_photobooth/services/session_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import '../support/fake_bundle.dart';
 import '../support/fake_camera.dart';
 
 /// Real services end to end (no UI): fake photos → session → composite →
@@ -18,14 +19,15 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    '2 photos, 6 prints: 1800×1200 @300 DPI saved, 3 copies printed',
+    '2 photos, 3 prints: 1800×1200 @300 DPI saved, 3 copies printed',
     () async {
       final root = await Directory.systemTemp.createTemp('pipeline_');
       addTearDown(() => root.delete(recursive: true));
       final session = SessionService(root: root);
-      final composer = CompositeService();
+      final bundle = legacyFrameBundle();
+      final composer = CompositeService(bundle: bundle);
       final printer = MockPrinterService();
-      final catalog = await TemplateCatalog.load();
+      final catalog = await TemplateCatalog.load(bundle);
 
       await session.createSession();
       final camera = FakeCameraService(warmUp: Duration.zero);
@@ -43,7 +45,7 @@ void main() {
       );
       final file = await saveAndPrint(
         sheet: sheet,
-        prints: 6,
+        prints: 3,
         composer: composer,
         session: session,
         printer: printer,

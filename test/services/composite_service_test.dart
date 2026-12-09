@@ -8,6 +8,8 @@ import 'package:flutter_photobooth/services/composite_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import '../support/fake_bundle.dart';
+
 const red = Color(0xFFFF0000);
 const green = Color(0xFF00FF00);
 const blue = Color(0xFF0000FF);
@@ -16,6 +18,9 @@ const yellow = Color(0xFFFFFF00);
 late Directory tmp;
 late TemplateCatalog catalog;
 late CompositeService service;
+
+/// Synthetic legacy frames, so these tests don't depend on the installed art.
+final bundle = legacyFrameBundle();
 
 /// Writes a PNG of [size] made of equal-width vertical [bands].
 Future<String> photo(String name, Size size, List<Color> bands) async {
@@ -62,9 +67,9 @@ void main() {
 
   setUpAll(() async {
     tmp = await Directory.systemTemp.createTemp('composite_test_');
-    catalog = await TemplateCatalog.load();
+    catalog = await TemplateCatalog.load(bundle);
   });
-  setUp(() => service = CompositeService());
+  setUp(() => service = CompositeService(bundle: bundle));
   tearDown(() => service.clearCache());
   tearDownAll(() => tmp.delete(recursive: true));
 
@@ -105,6 +110,42 @@ void main() {
       ...colours,
       ...colours,
     ]);
+    image.dispose();
+  });
+
+  test('a JSON layout puts photos in its own slots', () async {
+    // The new frames' slots (from tool/find_slots), on a legacy frame image.
+    final layout = FrameLayout.fromJson(
+      '{"photos": 4, "slots": [[45, 86, 509, 341], [45, 459, 509, 341], '
+      '[45, 832, 509, 341], [45, 1205, 509, 342], [645, 86, 509, 341], '
+      '[645, 459, 509, 342], [645, 832, 509, 341], [645, 1205, 509, 342]]}',
+      size: const Size(1200, 1800),
+      source: 'test.json',
+    );
+    final legacy = first(FrameLayout.strip2x4);
+    final template = FrameTemplate(
+      asset: legacy.asset,
+      layout: layout,
+      designNumber: 0,
+      colour: legacy.colour,
+    );
+    final colours = [red, green, blue, yellow];
+    final paths = [
+      for (var i = 0; i < 4; i++)
+        await photo('j$i', const Size(600, 400), [colours[i]]),
+    ];
+
+    final image = await service.compose(template, paths);
+    expect([image.width, image.height], [1200, 1800]);
+    final px = await pixels(image);
+    expect(layout.slots.map((s) => centreOf(px, s)).toList(), [
+      ...colours,
+      ...colours,
+    ]);
+    // Corners of a JSON slot are photo, not frame.
+    final s = layout.slots.first;
+    expect(px(s.x + 1, s.y + 1), red);
+    expect(px(s.right - 2, s.bottom - 2), red);
     image.dispose();
   });
 
