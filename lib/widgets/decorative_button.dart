@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
+import '../theme/app_palette.dart';
 
 /// Big red/gold button with concave (inward-curving) corners — used for START.
 ///
@@ -8,8 +8,8 @@ import '../theme/app_theme.dart';
 /// - Red fill: the widget rect inset by [_outerInset], with a quarter-circle of
 ///   radius [_cornerRadius] cut out of each corner (centred on the corner).
 /// - Gold outline: the same shape inset a further [_outlineMargin], 3 px wide.
-/// - Fill colour: red → [AppColors.decorativeHover] on hover →
-///   [AppColors.decorativePressed] while pressed.
+/// - Fill colour: red → [AppPalette.redHover] on hover →
+///   [AppPalette.redPressed] while pressed.
 ///
 /// Pass `onPressed: null` to disable (drawn at half opacity, no interaction).
 class DecorativeButton extends StatefulWidget {
@@ -36,10 +36,10 @@ class _DecorativeButtonState extends State<DecorativeButton> {
 
   bool get _enabled => widget.onPressed != null;
 
-  Color get _fill {
-    if (_pressed) return AppColors.decorativePressed;
-    if (_hovered) return AppColors.decorativeHover;
-    return AppColors.red;
+  Color _fill(AppPalette p) {
+    if (_pressed) return p.redPressed;
+    if (_hovered) return p.redHover;
+    return p.red;
   }
 
   void _setPressed(bool value) {
@@ -48,13 +48,17 @@ class _DecorativeButtonState extends State<DecorativeButton> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
     final button = ConstrainedBox(
       constraints: BoxConstraints(
         minWidth: widget.minWidth,
         minHeight: widget.minHeight,
       ),
       child: CustomPaint(
-        painter: _ConcaveButtonPainter(fill: _fill),
+        painter: _ConcaveButtonPainter(
+          fill: _fill(palette),
+          outline: palette.gold,
+        ),
         // widthFactor/heightFactor 1 → hug content (min 800×120) instead of
         // expanding to fill the parent, like the Qt button.
         child: Center(
@@ -65,7 +69,7 @@ class _DecorativeButtonState extends State<DecorativeButton> {
             // Horizontal only: vertical padding would push the height past
             // 120 (Qt draws the text centred with no padding).
             padding: const EdgeInsets.symmetric(horizontal: 40),
-            child: Text(widget.label, style: AppText.decorativeButton),
+            child: Text(widget.label, style: palette.text.decorativeButton),
           ),
         ),
       ),
@@ -103,9 +107,10 @@ const double _outlineMargin = 5;
 const double _outlineWidth = 3;
 
 class _ConcaveButtonPainter extends CustomPainter {
-  _ConcaveButtonPainter({required this.fill});
+  _ConcaveButtonPainter({required this.fill, required this.outline});
 
   final Color fill;
+  final Color outline;
 
   /// Rectangle whose four corners are replaced by inward quarter-circle arcs
   /// of [radius], each centred on the original corner.
@@ -154,12 +159,13 @@ class _ConcaveButtonPainter extends CustomPainter {
     canvas.drawPath(
       inner,
       Paint()
-        ..color = AppColors.gold
+        ..color = outline
         ..style = PaintingStyle.stroke
         ..strokeWidth = _outlineWidth,
     );
   }
 
   @override
-  bool shouldRepaint(_ConcaveButtonPainter old) => old.fill != fill;
+  bool shouldRepaint(_ConcaveButtonPainter old) =>
+      old.fill != fill || old.outline != outline;
 }

@@ -300,6 +300,105 @@ Each guest gets a `session_YYYYmmdd_HHMMSS/` folder holding their photos, every 
 Folders are never deleted automatically. Clear them out between events if disk space or guest
 privacy matters.
 
+## Themes (no rebuild needed)
+
+A **theme** is one folder holding an event's look. Copy it next to the session folders, in
+`photobooth_themes/`:
+
+| Platform | Folder |
+|---|---|
+| macOS | `~/Library/Containers/com.example.flutterPhotobooth/Data/Documents/photobooth_themes/` |
+| Windows | `Documents\photobooth_themes\` |
+| iPad | The app's Documents folder (`photobooth_themes/`) |
+
+The app creates `photobooth_themes/` on first start. Inside it, one folder per theme:
+
+```
+photobooth_themes/
+  wedding-2027/
+    theme.json        {"name": "Wedding", "colours": {"red": "#1E3A8A", "gold": "#C0C0C0", "pine": "#004400", "background": "#EEF2FF"}}
+    background.png    title-screen background (PNG or JPG; 16:9, e.g. 3840×2160)
+    background_4x3.png   optional, used on 4:3 screens (iPad)
+    frames/           frame images + their .json files (see "Adding a frame design")
+    buttons/
+      start.png       exactly 1600×796   START artwork (the app draws the ribbon + label)
+      timer.png       exactly 474×720    countdown tree (number circle on the lower branches)
+      counter.png     exactly 1089×839   photo counter and print-count box
+      stepper.png     exactly 252×300    − / + buttons (symbol on the ball)
+    sounds/
+      bells.wav       countdown bells (.mp3 / .m4a also work)
+      shutter.wav     capture sound
+    font.ttf          guest-screen font (.otf also works)
+```
+
+- **Every file is optional.** Anything missing uses the built-in Christmas look.
+- `"colours"`: `red` (buttons, badges, ribbon, timer circle), `gold` (text, borders,
+  outlines), `pine`, `background` (screen background), as `#RRGGBB`. Hover and pressed shades
+  are worked out from `red`. Leave a colour out to keep the built-in one.
+- **`font.ttf` / `font.otf`** replaces DynaPuff on every guest screen. One file; text is drawn
+  bold (from the file's bold weight if it is a variable font, otherwise made bold
+  automatically). Text sizes are tuned for DynaPuff, so check that a wider font still fits the
+  START ribbon, the counter house and the selection hint. **The admin screen always uses the
+  system font and the PIN pad the built-in font**, so a strange font never locks you out. A
+  broken file means the built-in font plus a warning.
+- **Button images must be exactly the listed size**: transparent PNG, cropped to the drawing.
+  These are the built-in drawings' sizes, so put the parts the app draws on (label, number,
+  symbol) in the same places.
+- **Frames in a theme need their `.json`.** A frame without one is skipped (never guessed). If
+  no frame is usable, the built-in frames are used.
+- A bad file (unreadable, wrong size, broken JSON) never stops the app: that item uses the
+  built-in version and a `Theme warning:` line is logged.
+- The admin screen (below) also stores **frame settings** in `theme.json`:
+  `"frames": {"hidden": ["name"], "default": "name", "bleed": {"name": 3}}` (frames switched
+  off, the frame shown first, and pixels each photo grows to cover white window edges). Names
+  are file names without the extension. It can also find a new frame's photo windows and save
+  its `.json`, and copy the built-in look into a new theme folder as a starting point.
+
+### Admin screen
+
+**Press and hold the top-left corner of the START screen for 3 seconds**, then type the admin
+PIN. (The corner is invisible, 200 px square, in the screen's real corner.) After half a
+second a white ring starts filling in the corner; keep holding until it's full. Touch, mouse
+or a trackpad click all work. In kiosk mode the mouse pointer comes back while the admin
+screen is open. After pulling a new version, fully restart the app (a hot reload doesn't load
+the themes).
+
+- **Theme:** every theme folder plus "Christmas (built-in)". **Use** switches the whole look at
+  once (colours, background, buttons, frames, sounds) and remembers it: the app opens with it
+  from then on. Warnings about the theme's files are listed at the top.
+  - **Reload** picks up files you've just copied in or changed, including a file replaced under
+    the same name (e.g. a new `background.png` or `font.ttf`).
+  - **New theme from built-in** copies today's look into a new folder: edit its files from
+    there.
+  - **Open themes folder** (Mac, Windows) opens `photobooth_themes/` in Finder / Explorer. On
+    the iPad use the Files app (below).
+- **Frames** (for a theme folder): each frame with its status.
+  - **Find photo windows** for a new frame without a `.json`: the app finds the white windows,
+    shows them numbered in print order, and **Save slots** writes the `.json`. Check that every
+    outline covers its window first; choose how many photos the guest picks with − / +.
+  - The switch turns a frame on/off for guests; the star makes it the first (preselected) frame.
+  - **Edge bleed** − / + grows every photo by that many pixels so it covers the white edge of
+    its window.
+  - **Slots** shows a frame's windows (bleed included); **Find again** re-detects them.
+- **Admin PIN:** Change PIN (type the new one twice). A red note shows while the built-in PIN
+  is still in use.
+- **Close** returns to the START screen. Changes apply from the next guest.
+
+**iPad:** the app's folder shows in **Files → On My iPad → Flutter Photobooth** (copy theme
+folders there from iCloud Drive, AirDrop or a USB stick), and in **Finder** on a Mac with the
+iPad plugged in (sidebar → the iPad → **Files** tab). Guests' session photos are visible there
+too; use Guided Access during events so guests can't leave the app. (Needs a build from step 26
+on; reinstalling over the old app keeps the folder.)
+
+**Developer override:** `--dart-define=THEME=<folder name>` (e.g.
+`tool/flutter.sh run -d macos --dart-define=THEME=wedding-2027`) wins over the saved theme.
+The log shows `Theme: <name>, N frames, loaded in … ms` and any warnings.
+
+**Admin PIN:** 6 digits. Until it is changed on the device, it is the one built in with
+`--dart-define=ADMIN_PIN=123456`, or **`000000`** if none was given: change it on first use.
+A changed PIN is stored hashed in `photobooth_settings.json`; deleting that file brings back
+the built-in PIN (and the built-in theme). 5 wrong PINs in a row lock the PIN pad for 60 s.
+
 ---
 
 ## Assets (for designers)

@@ -21,6 +21,8 @@ class MainFlutterWindow: NSWindow {
   /// - "setFullScreen" (Bool): native macOS full screen on/off. The menu bar
   ///   and Dock hide automatically; the operator can still quit with Cmd+Q.
   /// - "setCursorHidden" (Bool): hide/show the mouse pointer (touch kiosk).
+  /// - "openFolder" (String path): show a folder in Finder (admin screen,
+  ///   step 26). Returns whether it opened.
   private func registerKioskChannel(_ controller: FlutterViewController) {
     collectionBehavior.insert(.fullScreenPrimary)
     let channel = FlutterMethodChannel(
@@ -45,6 +47,9 @@ class MainFlutterWindow: NSWindow {
           self.cursorHidden = hide
         }
         result(nil)
+      case "openFolder":
+        guard let path = call.arguments as? String else { return result(false) }
+        result(NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true)))
       default:
         result(FlutterMethodNotImplemented)
       }

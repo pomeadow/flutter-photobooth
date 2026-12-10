@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
+import '../theme/theme_art.dart';
+import '../theme/app_palette.dart';
 
 /// The title screen's START: the user's three-pine artwork
 /// (`assets/ui/buttons/start_trees.png`) with a red ribbon banner across the
@@ -16,8 +17,6 @@ class TreeStartButton extends StatefulWidget {
     required this.onPressed,
     this.width = 760,
   });
-
-  static const asset = 'assets/ui/buttons/start_trees.png';
 
   /// Width / height of the trimmed artwork (1600×796).
   static const aspectRatio = 1600 / 796;
@@ -43,6 +42,7 @@ class _TreeStartButtonState extends State<TreeStartButton> {
     final height = widget.width / TreeStartButton.aspectRatio;
     final enabled = widget.onPressed != null;
     final scale = _pressed ? 0.95 : (_hovered ? 1.03 : 1.0);
+    final palette = AppPalette.of(context);
 
     final art = SizedBox(
       width: widget.width,
@@ -50,11 +50,14 @@ class _TreeStartButtonState extends State<TreeStartButton> {
       child: Stack(
         children: [
           Positioned.fill(
-            child: Image.asset(
-              TreeStartButton.asset,
-              fit: BoxFit.contain,
+            child: Image(
               // Decoded near its on-screen size (the file is 2×).
-              cacheWidth: (widget.width * 2).round(),
+              image: ResizeImage.resizeIfNeeded(
+                (widget.width * 2).round(),
+                null,
+                ThemeArt.of(context).start,
+              ),
+              fit: BoxFit.contain,
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
           ),
@@ -66,11 +69,15 @@ class _TreeStartButtonState extends State<TreeStartButton> {
             height: height * 0.25,
             child: CustomPaint(
               painter: RibbonPainter(
-                fill: _pressed ? AppColors.redPressed : AppColors.red,
+                fill: _pressed ? palette.redPressed : palette.red,
+                outline: palette.gold,
               ),
               child: Center(
                 child: FittedBox(
-                  child: Text(widget.label, style: AppText.decorativeButton),
+                  child: Text(
+                    widget.label,
+                    style: palette.text.decorativeButton,
+                  ),
                 ),
               ),
             ),
@@ -113,9 +120,12 @@ class _TreeStartButtonState extends State<TreeStartButton> {
 /// A ribbon banner: a rounded band with notched tails tucked behind each
 /// end, and a gold outline inset on the band.
 class RibbonPainter extends CustomPainter {
-  RibbonPainter({required this.fill});
+  RibbonPainter({required this.fill, required this.outline});
 
   final Color fill;
+
+  /// The inset outline (gold).
+  final Color outline;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -154,12 +164,13 @@ class RibbonPainter extends CustomPainter {
     canvas.drawRRect(
       band.deflate(h * 0.09),
       Paint()
-        ..color = AppColors.gold
+        ..color = outline
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3,
     );
   }
 
   @override
-  bool shouldRepaint(RibbonPainter old) => old.fill != fill;
+  bool shouldRepaint(RibbonPainter old) =>
+      old.fill != fill || old.outline != outline;
 }

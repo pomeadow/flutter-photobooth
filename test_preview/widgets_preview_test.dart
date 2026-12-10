@@ -28,7 +28,7 @@ import 'preview_helper.dart';
 // Title previews render at 16:9 (1080p) and iPad; precache both variants.
 final _backgrounds = [
   for (final v in AppBackgrounds.solid.variants)
-    ResizeImage(AssetImage(v.asset), width: 2560),
+    ResizeImage(v.image, width: 2560),
 ];
 
 void main() {

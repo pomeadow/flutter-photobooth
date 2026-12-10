@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
+import '../theme/app_palette.dart';
 
-const _selectedBorder = BorderSide(color: AppColors.gold, width: 5);
+BorderSide _selectedBorder(BuildContext context) =>
+    BorderSide(color: AppPalette.of(context).gold, width: 5);
 
 /// Tap-to-toggle photo tile for the selection screen's 2×2 grid.
 ///
@@ -45,8 +46,8 @@ class SelectableImage extends StatelessWidget {
             width: width,
             height: height,
             foregroundDecoration: selected
-                ? const BoxDecoration(
-                    border: Border.fromBorderSide(_selectedBorder),
+                ? BoxDecoration(
+                    border: Border.fromBorderSide(_selectedBorder(context)),
                   )
                 : null,
             child: Image(
@@ -115,8 +116,8 @@ class FrameSwatch extends StatelessWidget {
             width: diameter,
             height: diameter,
             foregroundDecoration: selected
-                ? const ShapeDecoration(
-                    shape: CircleBorder(side: _selectedBorder),
+                ? ShapeDecoration(
+                    shape: CircleBorder(side: _selectedBorder(context)),
                   )
                 : null,
             child: ClipOval(

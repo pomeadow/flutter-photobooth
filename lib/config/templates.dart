@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -173,6 +174,29 @@ class FrameLayout {
     );
   }
 
+  /// Every slot grown by [pixels] on each side (kept inside the frame), so
+  /// photos cover a frame's white window edges. The admin screen's
+  /// "edge bleed" (step 26).
+  FrameLayout withBleed(int pixels) {
+    if (pixels == 0) return this;
+    final w = size.width.toInt(), h = size.height.toInt();
+    return FrameLayout(
+      photosToSelect: photosToSelect,
+      size: size,
+      previewFull: previewFull,
+      slots: List.unmodifiable([
+        for (final s in slots)
+          () {
+            final x = (s.x - pixels).clamp(0, w);
+            final y = (s.y - pixels).clamp(0, h);
+            final right = (s.x + s.width + pixels).clamp(0, w);
+            final bottom = (s.y + s.height + pixels).clamp(0, h);
+            return PhotoSlot(x, y, right - x, bottom - y);
+          }(),
+      ]),
+    );
+  }
+
   @override
   String toString() =>
       'FrameLayout($photosToSelect photos, ${slots.length} slots, '
@@ -186,10 +210,15 @@ class FrameTemplate {
     required this.layout,
     required this.designNumber,
     required this.colour,
+    this.files,
   });
 
-  /// e.g. `assets/templates/photo_frame_vertical_02.png`.
+  /// e.g. `assets/templates/photo_frame_vertical_02.png`, or a full file path
+  /// for a theme pack's frame (step 26).
   final String asset;
+
+  /// Where [asset] is read from. Null = the app bundle.
+  final FrameFiles? files;
   final FrameLayout layout;
 
   /// The trailing number in the file name (0 if there is none). Legacy
@@ -201,6 +230,15 @@ class FrameTemplate {
 
   List<PhotoSlot> get slots => layout.slots;
 
+  /// This frame with another [layout] (e.g. [FrameLayout.withBleed]).
+  FrameTemplate withLayout(FrameLayout layout) => FrameTemplate(
+    asset: asset,
+    layout: layout,
+    designNumber: designNumber,
+    colour: colour,
+    files: files,
+  );
+
   /// Swatch image for the frame picker: legacy frames only,
   /// `assets/swatches/swatch_{horizontal|vertical}_0N.png` (120×120).
   /// Null for JSON frames, which show their plain [colour] circle.
@@ -211,7 +249,7 @@ class FrameTemplate {
 
   /// File name without folder or extension, e.g. `photo_frame_vertical_02`.
   String get name {
-    final file = asset.split('/').last;
+    final file = asset.split(RegExp(r'[/\\]')).last;
     final dot = file.lastIndexOf('.');
     return dot > 0 ? file.substring(0, dot) : file;
   }
@@ -260,71 +298,103 @@ class TemplateCatalog {
   /// Throws [StateError] with a clear message naming the file if a frame is
   /// the wrong size or its JSON is wrong, since photos would otherwise land
   /// in the wrong place.
-  static Future<TemplateCatalog> load([AssetBundle? bundle]) async {
-    bundle ??= rootBundle;
-    final manifest = await AssetManifest.loadFromAssetBundle(bundle);
-    final assets = manifest.listAssets().toSet();
+  static Future<TemplateCatalog> load([AssetBundle? bundle]) =>
+      loadFrom(BundleFrameFiles(bundle));
+
+  /// Like [load], from any [files] (the bundle or a theme pack's `frames/`
+  /// folder).
+  ///
+  /// [requireJson]: frames without a JSON are not guessed from their name
+  /// but reported (theme packs: the filename rule would silently treat any
+  /// 1200×1800 image as the old strip layout).
+  ///
+  /// [onSkip]: when given, a bad frame is reported to it and left out
+  /// instead of throwing, so one bad file in a pack can't stop the app.
+  static Future<TemplateCatalog> loadFrom(
+    FrameFiles files, {
+    bool requireJson = false,
+    void Function(String path, String problem)? onSkip,
+  }) async {
+    final all = await files.list();
     final paths =
-        assets
-            .where(
-              (p) =>
-                  p.startsWith(directory) &&
-                  imageExtensions.any(p.toLowerCase().endsWith),
-            )
-            .toList()
+        all.where((p) => imageExtensions.any(p.toLowerCase().endsWith)).toList()
           ..sort();
 
     final templates = <FrameTemplate>[];
     for (final path in paths) {
-      final data = await bundle.load(path);
-      final image = await _decode(data);
       try {
-        final actual = Size(image.width.toDouble(), image.height.toDouble());
-        final sizeText = '${image.width}×${image.height}';
-        final jsonPath = '${path.substring(0, path.lastIndexOf('.'))}.json';
-
-        final FrameLayout layout;
-        if (assets.contains(jsonPath)) {
-          if (!FrameLayout.sheetSizes.contains(actual)) {
-            throw StateError(
-              '$path is $sizeText, but frames must be 4×6 in at 300 DPI: '
-              '1200×1800 or 1800×1200.',
-            );
-          }
-          try {
-            layout = FrameLayout.fromJson(
-              await bundle.loadString(jsonPath),
-              size: actual,
-              source: jsonPath,
-            );
-          } on FormatException catch (e) {
-            throw StateError(e.message);
-          }
-        } else {
-          layout = FrameLayout.fromFileName(path);
-          if (actual != layout.size) {
-            throw StateError(
-              '$path is $sizeText, but the '
-              '${layout.orientation} layout needs '
-              '${layout.size.width.toInt()}×${layout.size.height.toInt()}. '
-              'Add $jsonPath to describe a different layout.',
-            );
-          }
-        }
-
         templates.add(
-          FrameTemplate(
-            asset: path,
-            layout: layout,
-            designNumber: _designNumber(path),
-            colour: await _pixel(image, colourPixel),
-          ),
+          await _template(files, path, all, requireJson: requireJson),
         );
-      } finally {
-        image.dispose();
+      } on StateError catch (e) {
+        if (onSkip == null) rethrow;
+        onSkip(path, e.message);
+      } catch (e) {
+        if (onSkip == null) rethrow;
+        onSkip(path, '${files.label(path)} could not be read: $e');
       }
     }
     return TemplateCatalog(templates);
+  }
+
+  static Future<FrameTemplate> _template(
+    FrameFiles files,
+    String path,
+    Set<String> all, {
+    required bool requireJson,
+  }) async {
+    final name = files.label(path);
+    final image = await _decode(await files.bytes(path));
+    try {
+      final actual = Size(image.width.toDouble(), image.height.toDouble());
+      final sizeText = '${image.width}×${image.height}';
+      final jsonPath = '${path.substring(0, path.lastIndexOf('.'))}.json';
+      final jsonName = files.label(jsonPath);
+
+      final FrameLayout layout;
+      if (all.contains(jsonPath)) {
+        if (!FrameLayout.sheetSizes.contains(actual)) {
+          throw StateError(
+            '$name is $sizeText, but frames must be 4×6 in at 300 DPI: '
+            '1200×1800 or 1800×1200.',
+          );
+        }
+        try {
+          layout = FrameLayout.fromJson(
+            await files.text(jsonPath),
+            size: actual,
+            source: jsonName,
+          );
+        } on FormatException catch (e) {
+          throw StateError(e.message);
+        }
+      } else if (requireJson) {
+        throw StateError(
+          '$name has no $jsonName describing its photo slots, so it is not '
+          'offered to guests yet.',
+        );
+      } else {
+        layout = FrameLayout.fromFileName(path);
+        if (actual != layout.size) {
+          throw StateError(
+            '$name is $sizeText, but the '
+            '${layout.orientation} layout needs '
+            '${layout.size.width.toInt()}×${layout.size.height.toInt()}. '
+            'Add $jsonName to describe a different layout.',
+          );
+        }
+      }
+
+      return FrameTemplate(
+        asset: path,
+        layout: layout,
+        designNumber: _designNumber(path),
+        colour: await _pixel(image, colourPixel),
+        files: files is BundleFrameFiles ? null : files,
+      );
+    } finally {
+      image.dispose();
+    }
   }
 
   /// Trailing digits of the file name, or 0 if there are none.
@@ -333,8 +403,8 @@ class TemplateCatalog {
     return match == null ? 0 : int.parse(match.group(1)!);
   }
 
-  static Future<ui.Image> _decode(ByteData data) async {
-    final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+  static Future<ui.Image> _decode(Uint8List bytes) async {
+    final codec = await ui.instantiateImageCodec(bytes);
     try {
       return (await codec.getNextFrame()).image;
     } finally {
@@ -352,4 +422,67 @@ class TemplateCatalog {
       rgba.getUint8(i + 2),
     );
   }
+}
+
+/// Where frame files come from: the app bundle ([BundleFrameFiles]) or a
+/// folder on disk ([DirectoryFrameFiles], a theme pack's `frames/`).
+abstract class FrameFiles {
+  /// Every file (images and JSON), as paths [bytes] and [text] accept.
+  Future<Set<String>> list();
+
+  Future<Uint8List> bytes(String path);
+
+  Future<String> text(String path);
+
+  /// How [path] is named in messages.
+  String label(String path) => path;
+}
+
+/// Files under [TemplateCatalog.directory] in the asset bundle.
+class BundleFrameFiles extends FrameFiles {
+  BundleFrameFiles([AssetBundle? bundle]) : bundle = bundle ?? rootBundle;
+
+  final AssetBundle bundle;
+
+  @override
+  Future<Set<String>> list() async {
+    final manifest = await AssetManifest.loadFromAssetBundle(bundle);
+    return manifest
+        .listAssets()
+        .where((p) => p.startsWith(TemplateCatalog.directory))
+        .toSet();
+  }
+
+  @override
+  Future<Uint8List> bytes(String path) async =>
+      (await bundle.load(path)).buffer.asUint8List();
+
+  @override
+  Future<String> text(String path) => bundle.loadString(path);
+}
+
+/// Files directly inside [directory] (not subfolders), as full paths.
+class DirectoryFrameFiles extends FrameFiles {
+  DirectoryFrameFiles(this.directory);
+
+  final Directory directory;
+
+  @override
+  Future<Set<String>> list() async {
+    if (!await directory.exists()) return {};
+    return {
+      await for (final entity in directory.list(followLinks: false))
+        if (entity is File) entity.path,
+    };
+  }
+
+  @override
+  Future<Uint8List> bytes(String path) => File(path).readAsBytes();
+
+  @override
+  Future<String> text(String path) => File(path).readAsString();
+
+  /// `frames/<file>`, shorter than the full path.
+  @override
+  String label(String path) => 'frames/${path.split(RegExp(r'[/\\]')).last}';
 }

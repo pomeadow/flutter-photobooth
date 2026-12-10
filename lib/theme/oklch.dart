@@ -50,3 +50,23 @@ bool _inGamut(List<double> rgb) =>
 
 double _gamma(double v) =>
     v <= 0.0031308 ? 12.92 * v : 1.055 * math.pow(v, 1 / 2.4) - 0.055;
+
+/// The OKLCH coordinates of [color] (alpha ignored), inverse of [oklch].
+/// Hue is 0 for greys.
+({double l, double c, double h}) toOklch(Color color) {
+  double linear(double v) =>
+      v <= 0.04045 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+  final r = linear(color.r), g = linear(color.g), b = linear(color.b);
+  double cbrt(double v) =>
+      (v < 0 ? -math.pow(-v, 1 / 3) : math.pow(v, 1 / 3)).toDouble();
+  final l1 = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  final m1 = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  final s1 = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  final l = 0.2104542553 * l1 + 0.7936177850 * m1 - 0.0040720468 * s1;
+  final a = 1.9779984951 * l1 - 2.4285922050 * m1 + 0.4505937099 * s1;
+  final bb = 0.0259040371 * l1 + 0.7827717662 * m1 - 0.8086757660 * s1;
+  final c = math.sqrt(a * a + bb * bb);
+  var h = c < 1e-4 ? 0.0 : math.atan2(bb, a) * 180 / math.pi;
+  if (h < 0) h += 360;
+  return (l: l, c: c, h: h);
+}

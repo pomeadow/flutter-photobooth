@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -84,6 +86,31 @@ class KioskService {
         await SystemChrome.setPreferredOrientations(const []);
       });
     }
+  }
+
+  /// Whether [openFolder] works here (macOS Finder, Windows Explorer).
+  bool get canOpenFolders => _desktop;
+
+  /// Shows [folder] in Finder / Explorer (admin screen, step 26). False if
+  /// it didn't open or the platform can't.
+  Future<bool> openFolder(Directory folder) async {
+    if (!_desktop) return false;
+    var opened = false;
+    await _guard('open folder', () async {
+      opened =
+          await channel.invokeMethod<bool>('openFolder', folder.path) ?? false;
+    });
+    return opened;
+  }
+
+  /// Shows or hides the mouse pointer on macOS/Windows. Kiosk mode hides it;
+  /// the admin screen shows it again while open (step 26).
+  Future<void> setPointerVisible(bool visible) async {
+    if (!_desktop) return;
+    await _guard(
+      visible ? 'show pointer' : 'hide pointer',
+      () => channel.invokeMethod<void>('setCursorHidden', !visible),
+    );
   }
 
   static Future<void> _guard(

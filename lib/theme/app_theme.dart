@@ -102,20 +102,3 @@ class AppText {
     ],
   );
 }
-
-class AppTheme {
-  AppTheme._();
-
-  static ThemeData get light => ThemeData(
-    useMaterial3: true,
-    scaffoldBackgroundColor: AppColors.background,
-    fontFamily: AppFonts.display,
-    fontFamilyFallback: AppFonts.fallback,
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: AppColors.red,
-      primary: AppColors.red,
-      secondary: AppColors.gold,
-      surface: AppColors.background,
-    ),
-  );
-}

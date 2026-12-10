@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
+import '../theme/app_palette.dart';
 
 /// Padding presets from py-photobooth.
 enum ThemedButtonSize {
@@ -35,23 +35,20 @@ class ThemedButton extends StatelessWidget {
 
   static Color _dim(Color c) => c.withValues(alpha: 0.5);
 
-  static final ButtonStyle _style = ButtonStyle(
+  /// The button style in palette [p]. Built per palette and cached.
+  static ButtonStyle _styleFor(AppPalette p) => _styles[p] ??= ButtonStyle(
     backgroundColor: WidgetStateProperty.resolveWith((states) {
-      if (states.contains(WidgetState.disabled)) return _dim(AppColors.red);
-      if (states.contains(WidgetState.pressed)) return AppColors.redPressed;
-      if (states.contains(WidgetState.hovered)) return AppColors.redHover;
-      return AppColors.red;
+      if (states.contains(WidgetState.disabled)) return _dim(p.red);
+      if (states.contains(WidgetState.pressed)) return p.redPressed;
+      if (states.contains(WidgetState.hovered)) return p.redHover;
+      return p.red;
     }),
     foregroundColor: WidgetStateProperty.resolveWith(
-      (states) => states.contains(WidgetState.disabled)
-          ? _dim(AppColors.gold)
-          : AppColors.gold,
+      (states) => states.contains(WidgetState.disabled) ? _dim(p.gold) : p.gold,
     ),
     side: WidgetStateProperty.resolveWith(
       (states) => BorderSide(
-        color: states.contains(WidgetState.disabled)
-            ? _dim(AppColors.gold)
-            : AppColors.gold,
+        color: states.contains(WidgetState.disabled) ? _dim(p.gold) : p.gold,
         width: 3,
       ),
     ),
@@ -60,7 +57,7 @@ class ThemedButton extends StatelessWidget {
         borderRadius: BorderRadius.all(Radius.circular(10)),
       ),
     ),
-    textStyle: WidgetStatePropertyAll(AppText.button),
+    textStyle: WidgetStatePropertyAll(p.text.button),
     // Qt has no ripple — colour change only.
     overlayColor: const WidgetStatePropertyAll(Colors.transparent),
     splashFactory: NoSplash.splashFactory,
@@ -71,12 +68,14 @@ class ThemedButton extends StatelessWidget {
           : SystemMouseCursors.click,
     ),
   );
+  static final _styles = <AppPalette, ButtonStyle>{};
 
   @override
   Widget build(BuildContext context) {
     return TextButton(
       onPressed: onPressed,
-      style: _style.copyWith(padding: WidgetStatePropertyAll(size.padding)),
+      style: _styleFor(AppPalette.of(context))
+          .copyWith(padding: WidgetStatePropertyAll(size.padding)),
       child: Text(label),
     );
   }

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
+import '../theme/theme_art.dart';
+import '../theme/app_palette.dart';
 import 'badge_label.dart';
 
 /// The camera screen's countdown: the user's pine artwork
@@ -10,8 +11,6 @@ import 'badge_label.dart';
 /// `seconds: null` shows the "Time's up!" pill instead ([BadgeLabel.timer]).
 class TreeTimer extends StatelessWidget {
   const TreeTimer({super.key, required this.seconds, this.height = 160});
-
-  static const asset = 'assets/ui/buttons/timer_tree.png';
 
   /// Width / height of the trimmed artwork (474×720).
   static const aspectRatio = 474 / 720;
@@ -26,6 +25,7 @@ class TreeTimer extends StatelessWidget {
 
     final width = height * aspectRatio;
     final badge = height * 0.42;
+    final palette = AppPalette.of(context);
     return SizedBox(
       width: width,
       height: height,
@@ -34,10 +34,13 @@ class TreeTimer extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           Positioned.fill(
-            child: Image.asset(
-              asset,
+            child: Image(
+              image: ResizeImage.resizeIfNeeded(
+                null,
+                (height * 2).round(),
+                ThemeArt.of(context).timer,
+              ),
               fit: BoxFit.contain,
-              cacheHeight: (height * 2).round(),
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
           ),
@@ -54,16 +57,16 @@ class TreeTimer extends StatelessWidget {
                 width: badge,
                 height: badge,
                 alignment: Alignment.center,
-                decoration: const ShapeDecoration(
-                  color: AppColors.red,
+                decoration: ShapeDecoration(
+                  color: palette.red,
                   shape: CircleBorder(
-                    side: BorderSide(color: AppColors.gold, width: 4),
+                    side: BorderSide(color: palette.gold, width: 4),
                   ),
                 ),
                 child: FittedBox(
                   child: Padding(
                     padding: const EdgeInsets.all(6),
-                    child: Text('$seconds', style: AppText.counter),
+                    child: Text('$seconds', style: palette.text.counter),
                   ),
                 ),
               ),

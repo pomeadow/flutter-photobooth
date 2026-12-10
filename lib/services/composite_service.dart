@@ -41,7 +41,7 @@ class CompositeService {
     if (photoPaths.isEmpty) {
       throw ArgumentError.value(photoPaths, 'photoPaths', 'must not be empty');
     }
-    final frame = await _frame(template.asset);
+    final frame = await _frame(template);
     final width = frame.width;
     final height = frame.height;
 
@@ -126,11 +126,15 @@ class CompositeService {
 
   // ---------------------------------------------------------------------------
 
-  Future<ui.Image> _frame(String asset) async {
+  Future<ui.Image> _frame(FrameTemplate template) async {
+    final asset = template.asset;
     final cached = _frames[asset];
     if (cached != null) return cached;
-    final data = await _bundle.load(asset);
-    return _frames[asset] = await _decode(data.buffer.asUint8List());
+    final files = template.files;
+    final bytes = files != null
+        ? await files.bytes(asset)
+        : (await _bundle.load(asset)).buffer.asUint8List();
+    return _frames[asset] = await _decode(bytes);
   }
 
   /// Photo decoded at roughly the size needed to cover a [slotW]×[slotH]

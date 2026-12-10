@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../services/drive_upload_service.dart';
+import '../theme/app_palette.dart';
 import '../theme/app_theme.dart';
 import '../widgets/design_canvas.dart';
 import '../widgets/themed_button.dart';
@@ -89,9 +90,9 @@ class _ShareScreenState extends State<ShareScreen> {
                   widget.printed
                       ? 'Sent to print!'
                       : "Couldn't print — please ask for help",
-                  style: AppText.heading.copyWith(
+                  style: AppPalette.of(context).text.heading.copyWith(
                     fontSize: 40,
-                    color: widget.printed ? null : AppColors.red,
+                    color: widget.printed ? null : AppPalette.of(context).red,
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -108,9 +109,11 @@ class _ShareScreenState extends State<ShareScreen> {
 
   Widget _panel() {
     return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.background,
-        border: Border(top: BorderSide(color: AppColors.gold, width: 3)),
+      decoration: BoxDecoration(
+        color: AppPalette.of(context).background,
+        border: Border(
+          top: BorderSide(color: AppPalette.of(context).gold, width: 3),
+        ),
       ),
       padding: const EdgeInsets.only(top: 30),
       child: Row(
@@ -137,18 +140,23 @@ class _ShareScreenState extends State<ShareScreen> {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Your GIF', style: AppText.heading),
+            Text('Your GIF', style: AppPalette.of(context).text.heading),
             const SizedBox(height: 12),
             Container(
               width: 800,
               height: 450,
               decoration: BoxDecoration(
                 color: AppColors.disabledFill,
-                border: Border.all(color: AppColors.gold, width: 3),
+                border: Border.all(
+                  color: AppPalette.of(context).gold,
+                  width: 3,
+                ),
               ),
               child: bytes == null
-                  ? const Center(
-                      child: CircularProgressIndicator(color: AppColors.gold),
+                  ? Center(
+                      child: CircularProgressIndicator(
+                        color: AppPalette.of(context).gold,
+                      ),
                     )
                   : Image.memory(
                       bytes,
@@ -176,18 +184,26 @@ class _ShareScreenState extends State<ShareScreen> {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Scan for your photos', style: AppText.heading),
+            Text(
+              'Scan for your photos',
+              style: AppPalette.of(context).text.heading,
+            ),
             const SizedBox(height: 12),
             Container(
               width: 360,
               height: 360,
               decoration: BoxDecoration(
                 color: Colors.white,
-                border: Border.all(color: AppColors.gold, width: 3),
+                border: Border.all(
+                  color: AppPalette.of(context).gold,
+                  width: 3,
+                ),
               ),
               alignment: Alignment.center,
               child: ready == null
-                  ? const CircularProgressIndicator(color: AppColors.gold)
+                  ? CircularProgressIndicator(
+                      color: AppPalette.of(context).gold,
+                    )
                   : QrImageView(
                       key: const ValueKey('drive-qr'),
                       data: ready.url.toString(),

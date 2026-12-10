@@ -2,7 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
+import '../theme/app_palette.dart';
 import '../widgets/design_canvas.dart';
 import '../widgets/step_selector.dart';
 import '../widgets/themed_button.dart';
@@ -113,9 +113,9 @@ class _PrintScreenState extends State<PrintScreen> {
   Future<void> _showMessage(String message) => showDialog<void>(
     context: context,
     builder: (context) => Dialog(
-      backgroundColor: AppColors.background,
-      shape: const RoundedRectangleBorder(
-        side: BorderSide(color: AppColors.gold, width: 3),
+      backgroundColor: AppPalette.of(context).background,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: AppPalette.of(context).gold, width: 3),
         borderRadius: BorderRadius.all(Radius.circular(20)),
       ),
       child: Padding(
@@ -126,7 +126,8 @@ class _PrintScreenState extends State<PrintScreen> {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: AppText.button.copyWith(color: AppColors.red),
+              style: AppPalette.of(context).text.button
+                  .copyWith(color: AppPalette.of(context).red),
             ),
             const SizedBox(height: 30),
             ThemedButton(
@@ -150,7 +151,8 @@ class _PrintScreenState extends State<PrintScreen> {
             children: [
               Text(
                 'Your Photo is Ready!',
-                style: AppText.heading.copyWith(fontSize: 40),
+                style: AppPalette.of(context).text.heading
+                    .copyWith(fontSize: 40),
               ),
               const SizedBox(height: 20),
               Expanded(child: _panel()),
@@ -166,9 +168,11 @@ class _PrintScreenState extends State<PrintScreen> {
   /// Python: white panel with a 3 px gold top border; strip + stepper.
   Widget _panel() {
     return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.background,
-        border: Border(top: BorderSide(color: AppColors.gold, width: 3)),
+      decoration: BoxDecoration(
+        color: AppPalette.of(context).background,
+        border: Border(
+          top: BorderSide(color: AppPalette.of(context).gold, width: 3),
+        ),
       ),
       padding: const EdgeInsets.only(top: 30),
       child: Row(
@@ -201,9 +205,10 @@ class _PrintScreenState extends State<PrintScreen> {
             ? Text(
                 "Couldn't make your photo — please go back and try again",
                 textAlign: TextAlign.center,
-                style: AppText.label.copyWith(color: Colors.black45),
+                style: AppPalette.of(context).text.label
+                    .copyWith(color: Colors.black45),
               )
-            : const CircularProgressIndicator(color: AppColors.gold),
+            : CircularProgressIndicator(color: AppPalette.of(context).gold),
       );
     }
     if (widget.previewFull) {

@@ -141,4 +141,43 @@ void main() {
     ]);
     await expectLater(sounds.playShutter(), completes);
   });
+
+  test('theme sound files; a failing one falls back to built-in', () async {
+    log = [];
+    effects = [];
+    sounds = SoundService(
+      createEffect: () {
+        final e = _FileFails(log);
+        effects.add(e);
+        return e;
+      },
+    );
+    await sounds.load(bells: '/pack/sounds/bells.wav', shutter: '/pack/s.wav');
+    expect(effects.map((e) => e.asset), [
+      '/pack/sounds/bells.wav',
+      'assets/sounds/multi_sleigh_bells.wav',
+      '/pack/s.wav',
+      'assets/sounds/camera_flash_join.wav',
+    ]);
+    expect(log, contains('bells.wav:dispose'));
+
+    // Loading again (theme switch) disposes the old sounds first.
+    log.clear();
+    await sounds.load();
+    expect(log.take(2), [
+      'multi_sleigh_bells.wav:dispose',
+      'camera_flash_join.wav:dispose',
+    ]);
+  });
+}
+
+/// Fails to load anything that isn't a bundled asset.
+class _FileFails extends FakeEffect {
+  _FileFails(super.log);
+
+  @override
+  Future<void> load(String a) async {
+    await super.load(a);
+    if (!a.startsWith('assets/')) throw Exception('no such file');
+  }
 }

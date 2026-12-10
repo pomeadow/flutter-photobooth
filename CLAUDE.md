@@ -206,7 +206,7 @@ declined pulling the title screen forward.
 Every step ends with this checklist:
 1. `dart format lib test test_preview`
 2. `flutter analyze`
-3. `tool/flutter.sh test test --timeout 60s`. The whole suite has been green since step 19 (160 tests at step 22e, 172 at step 22g, 180 at 23b, 194 at 23c, 211 at 23e, 223 after the first real-run fixes, 248 at step 24, 266 at step 25, 263 after installing the new frames, 262 with prints = sheets).
+3. `tool/flutter.sh test test --timeout 60s`. The whole suite has been green since step 19 (160 tests at step 22e, 172 at step 22g, 180 at 23b, 194 at 23c, 211 at 23e, 223 after the first real-run fixes, 248 at step 24, 266 at step 25, 263 after installing the new frames, 262 with prints = sheets, 270 at step 26a, 290 at 26b, 301 at 26c, 329 at 26d, 336 at 26e, 339 after the corner fix, 340 after the name-dialog fix, 341 after the image-cache fix, 351 with the pack font).
 4. **No preview renders or mock-ups any more (user's request, step 19).** Check visible work by
    running the app with `flutter run -d macos`, which always uses the real camera. The existing
    `test_preview/` renders are kept but no longer extended.
@@ -247,7 +247,8 @@ Every step ends with this checklist:
 - Package dependencies are added only in the step that needs them.
 
 ### Theme & fonts (step 1, `lib/theme/app_theme.dart`)
-- **Fonts are named only in `AppFonts`.** `display = 'Impact'`, `fallback = ['DynaPuff']`.
+- **Fonts are named only in `AppFonts`** (step 26: a pack can override the guest font at run
+  time, see "Pack font"). `display = 'Impact'`, `fallback = ['DynaPuff']`.
   Widgets use `AppText.*` styles and never hard-code a font name.
 - Impact is **not bundled** because it's a licensed system font (macOS/Windows). iPad falls back
   to DynaPuff.
@@ -1465,6 +1466,174 @@ Every step ends with this checklist:
 - **Not run on screen yet** with the new frames installed: check that the longer hint fits at
   DynaPuff 32 px, and that photos sit in the windows.
 
+### Theme packs + admin screen (step 26, done; plan: `~/.claude/plans/how-much-lag-will-giggly-charm-of-8a4f9412-0c45-41ce-a734-7929527333a7.md`)
+- **Why (user's decisions, 2026-12-09):** re-theme an event without code. Everything
+  event-specific lives in **one folder per theme** (`<documents>/photobooth_themes/<pack>/`:
+  `theme.json` colours, `background.png`, `frames/`, `buttons/` at exact pixel sizes,
+  `sounds/`). Every file optional, missing → built-in. An admin switches packs behind a
+  **6-digit PIN** (hold the title screen's top-left corner 3 s). Frames without a JSON get
+  slots auto-detected (the `find_slots` code moves into `lib/`) and must be confirmed. The
+  choice persists in `photobooth_settings.json`.
+- **26a — runtime palette (`lib/theme/app_palette.dart`):**
+  - `AppPalette(red, redHover, redPressed, gold, pine, background)`; `AppPalette.christmas` =
+    the `AppColors` consts; `AppPalette.fromBase(red, gold, pine, background)` derives
+    hover/pressed by moving OKLCH lightness +0.06 / −0.07 (`toOklch`, new in
+    `lib/theme/oklch.dart`, inverts `oklch`).
+  - `PaletteScope` (InheritedWidget) sits above `MaterialApp` in the shell
+    (`PhotoboothApp(palette:)`, default christmas). **Widgets read `AppPalette.of(context)`,
+    never `AppColors.red/gold/pine/background`**; without a scope (single-widget tests) it
+    returns christmas, so old tests need no wrapper.
+  - Gold text: `palette.text.heading/label/button/counter/decorativeButton/stepperValue`
+    (= `AppText.*` recoloured, cached per palette). `AppText` stays the size/font source.
+  - Not themeable (stay in `AppColors`/`AppText`): flash white, `disabledFill`, the white
+    stepper glyphs, the gingerbread text.
+  - `AppTheme.light` was removed; it's `palette.theme` now.
+  - Painters take their colours as fields (`RibbonPainter(fill:, outline:)`).
+  - Tests: `test/theme/app_palette_test.dart` (round trip, derived shades, scope, widgets
+    recolour, switching palettes repaints the START ribbon).
+- **26b — theme packs (`lib/config/theme_pack.dart`, `lib/theme/theme_art.dart`):**
+  - `ThemeLibrary(root)` / `.inDocuments()` (`<documents>/photobooth_themes/`, created).
+    `list()` (folders, sorted, hidden skipped, name from `theme.json`), `load(id)` →
+    `LoadedTheme` (id, name, palette, art, catalog, bellsSound, shutterSound, **warnings**),
+    `loadBuiltIn()`. Null/empty id = built-in; a missing pack or an id with `/` `\` = built-in +
+    warning. **Nothing in a pack throws**: every problem is a warning and that item falls back.
+  - `theme.json`: `name`, `colours` (or `colors`) `red/gold/pine/background` as `#RRGGBB`
+    (`parseHex`). Shades are derived only when red is given; otherwise the exact built-in
+    shades are kept.
+  - **Art = `ThemeArt` (title background + `start/timer/counter/stepper` ImageProviders) in a
+    `ThemeArtScope`** next to `PaletteScope` (`PhotoboothApp(art:)`); widgets use
+    `ThemeArt.of(context)`. The asset constants moved from the widgets to `ThemeArt.*Asset`.
+    Pack buttons must be exactly `ThemeArt.sizes` (the built-in sizes; header-only check with
+    `ui.ImageDescriptor`, `ThemeLibrary.imageSize`), else warning + built-in.
+  - Backgrounds: `background.{png,jpg,jpeg}` + optional `background_4x3.*`, each a
+    `BackgroundVariant.file(path, ratio)` with the ratio read from the header.
+    `BackgroundVariant.asset` is nullable now; use `.image`.
+  - **Frames:** `FrameFiles` (`BundleFrameFiles`, `DirectoryFrameFiles`) in `templates.dart`.
+    `TemplateCatalog.load(bundle)` = `loadFrom(BundleFrameFiles(bundle))` (unchanged: throws).
+    Packs use `loadFrom(dir, requireJson: true, onSkip: warnings.add)`: **no JSON → skipped**,
+    never the filename rule. No usable pack frame → built-in frames + warning.
+    `FrameTemplate.files` (null = bundle) tells `CompositeService` where to read the frame;
+    `asset` is the full file path for pack frames (also the cache key). `name` splits on `/`
+    and `\`.
+  - Sounds: `sounds/bells|shutter.{wav,mp3,m4a}`. `SoundService.load(bells:, shutter:)` takes
+    asset paths or files (`DeviceFileSource`), disposes earlier sounds (so it can reload on a
+    theme switch) and **falls back to the built-in sound** if a file fails.
+  - **For now the theme is chosen with `--dart-define=THEME=<folder>`** (`themeChoice`), until
+    the settings + admin screen (26c–e). `main` logs `Theme: <name>, N frames, loaded in N ms`
+    and each warning.
+  - Tests (26b): `test/config/theme_pack_test.dart` (18: built-in, missing pack, list, colours,
+    hex, art sizes, backgrounds, frames skip/fallback/compose-from-file, sounds), a sound
+    fallback test, a title-screen theme background test.
+- **26c — settings (`lib/services/settings_service.dart`):**
+  - `<documents>/photobooth_settings.json`: `{"theme": "<pack id>", "pin": {"salt", "sha256"}}`.
+    Missing/broken file → defaults (built-in theme, build-time PIN), logged. Unknown keys are
+    kept. Saves are atomic (write `.tmp`, then rename).
+  - `activeTheme` / `setActiveTheme(id|null)`. `main` uses `THEME` (dart-define) if set, else
+    the saved theme.
+  - PIN: 6 digits (`isValidPin`). Default from `--dart-define=ADMIN_PIN` (`adminPinChoice` in
+    `app.dart`), **`000000` if missing or invalid**. `changePin` stores a salted SHA-256
+    (**dependency added: `crypto` ^3.0.6**, already transitive; pure Dart). A 6-digit PIN's hash
+    is trivially brute-forced by anyone who can read the file: the hash only keeps the PIN out
+    of plain sight.
+  - `checkPin` → `PinAccepted` / `PinRejected(triesLeft)` / `PinLocked(remaining)`. 5 wrong in a
+    row → 60 s lock (in memory; a right PIN resets the count). `clock:` / `random:` seams.
+  - Not yet passed to `PhotoboothApp` (26e).
+  - Tests: `test/services/settings_service_test.dart` (11).
+- **26d — admin screen (`lib/screens/admin_screen.dart`, `lib/widgets/pin_pad.dart`,
+  `lib/config/slot_finder.dart`):**
+  - **Slot finder moved into `lib/`** (pure Dart, `image` package): `findSlots`,
+    `detectSlotsSync`, `detectSlots` (`Isolate.run`), `slotsJson`. `tool/find_slots` now
+    imports that file by relative path (`// ignore: avoid_relative_lib_imports`), so there's one
+    copy; the tool still runs standalone (checked on OCC frame 1).
+  - `FrameLayout.withBleed(px)` (grows slots, clamped to the frame), `FrameTemplate.withLayout`.
+    `TemplateCatalog.loadFrom(onSkip:)` now gets `(path, problem)`.
+  - `theme_pack.dart`: `FrameOptions` (`theme.json` → `"frames": {"hidden": [...], "default":
+    name, "bleed": {name: px}}`, 0–100 px; names = file name without extension), applied in
+    `load` (hidden dropped, default first, bleed). All frames off → built-in frames + warning.
+    Admin helpers: `frames(id)` → `PackFrame`s (every image: template or problem, hasJson, on,
+    isDefault, bleed; template slots are **before** bleed), `frameOptions`, `saveFrameOptions`
+    (keeps other keys; refuses to overwrite a broken `theme.json`), `saveSlots(imagePath,
+    photos, slots)`, `createFromBuiltIn(name)` (slugged unique folder: frames + JSON —
+    **written from the layout for py-photobooth frames, which have none** — background(s),
+    buttons, sounds, christmas colours). Writes are atomic. `_packDir` refuses ids with
+    separators or a leading dot.
+  - `PinPad` (6 dots, never digits; 3×4 keypad; number keys/Backspace/Escape) and
+    `showPinPad(context, title, onSubmit)` (onSubmit returns an error string or null).
+    `askAdminPin(context, settings)` maps `PinCheck` to messages ("Wrong PIN — N tries left",
+    "Too many tries — wait N s").
+  - `AdminScreen(library, settings, theme, onApply, onClose, onOpenFolder?, detect, imageFor)`:
+    plain Material layout (not the 1920×1080 canvas). Theme list (built-in + packs, thumbnails,
+    In use / Use), current warnings, Reload, New theme from built-in, Open themes folder (hidden
+    when `onOpenFolder` is null), folder path. Frames card (pack only): thumbnail, status, bleed
+    −/+ (0–20), star = first choice, on/off switch, "Slots" (view with bleed / Find again) or
+    "Find photo windows" → dialog with numbered outlines (`SlotPainter`), photo count −/+,
+    Save slots (rejects non-4×6 sizes). Admin PIN card (warns while the built-in PIN is in use).
+    Every change saves, reloads the theme and calls `onApply`.
+  - Tests: `slot_finder_test.dart` (6, incl. JPG noise and withBleed), `pin_pad_test.dart` (5),
+    `admin_screen_test.dart` (7), more in `theme_pack_test.dart`. **Admin tests do real file
+    IO: wait with `pumpUntil` (runAsync loops), and never `pumpAndSettle` while the busy bar
+    shows** (it animates until the IO finishes).
+- **26e — wiring:**
+  - `TitleScreen(onAdmin:)`: an invisible 200×200 `AdminCorner` (`Key('admin-corner')`) in the
+    **screen's** top-left corner (a `Stack` over the `DesignCanvas`, so it's the real corner on
+    any screen shape). No corner when null.
+    - **First version (`LongPressGestureRecognizer`, 3 s) didn't work for the user on the Mac**
+      (no feedback; cause not pinned down: trackpad-kind events never start a long press, and a
+      hot reload doesn't re-run `main`, so no themes reach the shell). Replaced by raw
+      `Listener` events + a `Timer(3 s)` from the press: any pointer kind, wobbles inside the
+      corner are fine, leaving it or lifting cancels. A white ring fills from 0.5 s
+      (`Key('admin-corner-ring')`); debug builds log `Admin corner: press started / released
+      early / left the corner / held 3 s → admin`.
+  - Shell (`lib/app.dart`): `PhotoboothApp(themes:, settings:, theme:, kiosk:, openFolder:)`;
+    the admin corner exists only when themes + settings + theme are given. `_Screen.admin`;
+    `navigatorKey` so the shell can show the PIN dialog. The look lives in state (`_catalog`,
+    `_palette`, `_art`, `_theme`); `_applyTheme` reloads the sounds
+    (`SoundService.load(bells:, shutter:)`), clears the composite cache and swaps the scopes.
+  - `KioskService.openFolder(dir)` / `canOpenFolders` (macOS, Windows) and
+    `setPointerVisible(bool)`: the shell shows the pointer while the PIN pad/admin is open,
+    only when kiosk mode is on (`kiosk:` is null otherwise).
+  - Native `openFolder` on the `photobooth/kiosk` channel: macOS `NSWorkspace.shared.open`
+    (**macOS debug build ✓**); Windows `ShellExecuteW(…, L"explore", …)` with a UTF-8 → UTF-16
+    conversion (`<shellapi.h>`; **not compiled yet**, needs the Windows PC).
+  - iOS `Info.plist`: `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace` (Files app
+    and Finder access to Documents, sessions included).
+  - `main`: settings → theme (THEME override) → sounds → `PhotoboothApp(...)`; one
+    `KioskService` for kiosk mode and folders.
+  - Tests: `test/app_admin_test.dart` (3: corner → PIN → admin → Use → colours + pack bells →
+    Close; cancel; no corner without themes), title-corner tests (3 s yes, 2 s no), kiosk
+    `openFolder`/pointer tests.
+- **Bug found on screen and fixed:** "New theme from built-in" showed the red error screen
+  (`TextEditingController was used after being disposed`, then `'_dependents.isEmpty'`): the
+  name dialog's controller was disposed when `showDialog` returned, while the field was still
+  in the closing animation. The dialog is now `_NameDialog`, which owns and disposes its
+  controller. **Never dispose a dialog's controller in `showDialog(...).whenComplete`.** Test:
+  "New theme from built-in" in `admin_screen_test.dart` (pumps through the close animation).
+- **Bug found on screen and fixed:** a pack image replaced under the same name (e.g. a new
+  `background.png`) kept showing the old picture after Reload: Flutter's image cache keys
+  `FileImage` by path. `forgetCachedImages()` (`admin_screen.dart`) clears the cache when the
+  admin screen opens and on every Use/Reload. Test: "Reload forgets cached images".
+- **Pack font (user's decision, 2026-12-09):** `font.ttf` / `font.otf` in the pack root
+  replaces DynaPuff on the guest screens; **the admin screen uses the system font**
+  (`AppPalette.systemFontTheme`: `AdminScreen` is a StatelessWidget that puts the `Theme`
+  **above** its stateful body `_AdminBody`. The first version put it inside the state's
+  `build`, so `Theme.of(context)` with the state's context (section titles) and its
+  `showDialog`s still got the pack font) and **the PIN pad the
+  built-in font** (`palette.withFont(null)`), so a pack font can't make them unreadable.
+  - The font travels in the palette: `AppPalette.fontFamily` (null = `AppFonts.display`),
+    `withFont`, `font`; `palette.text.*` (now also `stepperButton`, `onGingerbread(size)`) and
+    `palette.theme` use it, and it's part of `==`, so `PaletteScope` rebuilds on a font change.
+    **Widgets must use `palette.text.*`, not `AppText.*`, or they miss the pack font.**
+  - `ThemeLibrary._font` checks the magic bytes (`looksLikeFont`: `OTTO`, `true`, `ttcf`,
+    `00 01 00 00`; the engine skips bad font data silently), then registers it with
+    `FontLoader` under a **new family name on every load** (`PhotoboothPackFontN`): the engine
+    can't unload or replace a font, so a replaced `font.ttf` + Reload needs a fresh name. Each
+    load keeps the font in memory until the app quits (acceptable for admin reloads).
+    `ThemeLibrary(loadFont:)` is the test seam. Not copied by "New theme from built-in".
+  - Tests: `theme_pack_test.dart` font group (6), `app_palette_test.dart` (font styles, system
+    theme, widgets take the font), `admin_screen_test.dart` (admin text not in the pack font).
+- **Not checked on screen yet:** the whole admin flow on the Mac and iPad, Finder opening from
+  the sandboxed app, and a real pack's art/background/sound.
+
 ### Pre-existing issue (resolved in step 19)
 - The template `test/widget_test.dart` (a broken counter test) was replaced by an app-shell
   smoke test.
@@ -1497,6 +1666,7 @@ Every step ends with this checklist:
 | 23 | Hand-gesture capture (23a–23e done; needs a real-palm check on the Mac and the iPad) | in progress |
 | 24 | Cuter "three trees" UI: OKLCH colours, DynaPuff, hand-drawn START and timer (see below) | in progress (baubles + gingerbread wired in, gift button reverted; on-screen check pending) |
 | 25 | Flexible frame templates: JSON sidecars, full-sheet preview, slot finder (see above) | done (OCC frames installed; old frames moved out; on-screen check pending) |
+| 26 | Theme packs + admin screen (see above) | done (needs an on-screen check; Windows `openFolder` not compiled yet) |
 
 
 **Step 22 candidates.** These are open items collected in earlier steps; the user decides which

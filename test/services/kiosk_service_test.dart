@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_photobooth/services/kiosk_service.dart';
@@ -19,7 +21,7 @@ void main() {
     ) async {
       calls.add('${call.method}(${call.arguments})');
       if (channelFails) throw PlatformException(code: 'boom');
-      return null;
+      return call.method == 'openFolder' ? true : null;
     });
     return KioskService(
       platform: platform,
@@ -73,5 +75,29 @@ void main() {
 
   test('kiosk is off in debug/test builds by default', () {
     expect(KioskService.enabledByDefault, kReleaseMode);
+  });
+
+  test('openFolder + pointer on desktop (admin screen)', () async {
+    final k = kiosk(TargetPlatform.macOS);
+    expect(k.canOpenFolders, isTrue);
+    expect(await k.openFolder(Directory('/tmp/themes')), isTrue);
+    await k.setPointerVisible(true);
+    await k.setPointerVisible(false);
+    expect(calls, [
+      'openFolder(/tmp/themes)',
+      'setCursorHidden(false)',
+      'setCursorHidden(true)',
+    ]);
+  });
+
+  test('openFolder: not on iPad; a failure is false', () async {
+    final ipad = kiosk(TargetPlatform.iOS);
+    expect(ipad.canOpenFolders, isFalse);
+    expect(await ipad.openFolder(Directory('/x')), isFalse);
+    await ipad.setPointerVisible(true);
+    expect(calls, isEmpty);
+
+    final failing = kiosk(TargetPlatform.windows, channelFails: true);
+    expect(await failing.openFolder(Directory('/x')), isFalse);
   });
 }

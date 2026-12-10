@@ -23,9 +23,12 @@ class AudioplayersSoundEffect implements SoundEffect {
   Future<void> load(String asset) async {
     // Keep the source after finishing so it can be replayed instantly.
     await _player.setReleaseMode(ReleaseMode.stop);
-    // AssetSource paths are relative to `assets/`.
     await _player.setSource(
-      AssetSource(asset.replaceFirst(RegExp('^assets/'), '')),
+      asset.startsWith('assets/')
+          // AssetSource paths are relative to `assets/`.
+          ? AssetSource(asset.replaceFirst(RegExp('^assets/'), ''))
+          // A theme pack's sound file (step 26).
+          : DeviceFileSource(asset),
     );
   }
 
@@ -69,11 +72,22 @@ class SoundService {
   SoundEffect? _shutter;
   int _fadeGeneration = 0;
 
-  /// Preloads both sounds. Call once at startup.
-  Future<void> load() async {
-    _bells = await _loaded(bellsAsset);
-    _shutter = await _loaded(shutterAsset);
+  /// Preloads both sounds. Call at startup, and again to switch theme.
+  ///
+  /// [bells] / [shutter] are asset paths (`assets/…`) or files (a theme
+  /// pack's `sounds/`). A file that fails to load falls back to the built-in
+  /// sound. Any sounds loaded before are disposed.
+  Future<void> load({
+    String bells = bellsAsset,
+    String shutter = shutterAsset,
+  }) async {
+    await dispose();
+    _bells = await _loaded(bells) ?? await _fallback(bells, bellsAsset);
+    _shutter = await _loaded(shutter) ?? await _fallback(shutter, shutterAsset);
   }
+
+  Future<SoundEffect?> _fallback(String tried, String builtIn) =>
+      tried == builtIn ? Future.value() : _loaded(builtIn);
 
   Future<void> playBells() async {
     final bells = _bells;

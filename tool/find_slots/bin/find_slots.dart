@@ -15,11 +15,9 @@ import 'dart:io';
 
 import 'package:image/image.dart' as img;
 
-/// A channel value at or above this counts as white (JPG noise allowed).
-const _white = 240;
-
-/// A window edge must be at least this share of the frame's size.
-const _minShare = 0.05;
+// The finder itself lives in the app, which uses it in the admin screen.
+// ignore: avoid_relative_lib_imports
+import '../../../lib/config/slot_finder.dart';
 
 void main(List<String> args) {
   final files = args.where((a) => !a.startsWith('--')).toList();
@@ -62,85 +60,7 @@ void main(List<String> args) {
     );
   }
 
-  final slotLines = slots.map((s) => '    [${s.join(', ')}]').join(',\n');
-  stdout.writeln('{\n  "photos": $photos,\n  "slots": [\n$slotLines\n  ]\n}');
-  // Make sure it's valid JSON.
-  jsonDecode('{"slots": [${slots.map((s) => '[${s.join(',')}]').join(',')}]}');
-}
-
-/// Windows as `[x, y, width, height]`, grouped by column (left to right),
-/// each column top to bottom.
-List<List<List<int>>> findSlots(img.Image image) {
-  final w = image.width;
-  final h = image.height;
-  final white = List.generate(h, (y) {
-    final row = List<bool>.filled(w, false);
-    for (var x = 0; x < w; x++) {
-      final p = image.getPixel(x, y);
-      row[x] = p.r >= _white && p.g >= _white && p.b >= _white;
-    }
-    return row;
-  });
-
-  // 1. Column bands: columns that are mostly white.
-  final colShare = [
-    for (var x = 0; x < w; x++)
-      List.generate(h, (y) => white[y][x]).where((v) => v).length / h,
-  ];
-  final bands = _runs([
-    for (final s in colShare) s > 0.3,
-  ], (w * _minShare).round());
-
-  final columns = <List<List<int>>>[];
-  for (final (x0, x1) in bands) {
-    // 2. Rows that are white across the middle of the band.
-    final inset = ((x1 - x0) * 0.1).round();
-    bool rowWhite(int y) {
-      var count = 0;
-      for (var x = x0 + inset; x < x1 - inset; x++) {
-        if (white[y][x]) count++;
-      }
-      return count >= (x1 - x0 - 2 * inset) * 0.98;
-    }
-
-    final rows = _runs([
-      for (var y = 0; y < h; y++) rowWhite(y),
-    ], (h * _minShare).round());
-    final column = <List<int>>[];
-    for (final (y0, y1) in rows) {
-      // 3. Exact left/right edges within this window's rows.
-      bool colWhite(int x) {
-        var count = 0;
-        for (var y = y0; y < y1; y++) {
-          if (white[y][x]) count++;
-        }
-        return count >= (y1 - y0) * 0.98;
-      }
-
-      final xs = _runs([
-        for (var x = 0; x < w; x++) colWhite(x),
-      ], (w * _minShare).round()).where((r) => r.$1 < x1 && r.$2 > x0);
-      if (xs.isEmpty) continue;
-      final (left, right) = xs.first;
-      column.add([left, y0, right - left, y1 - y0]);
-    }
-    if (column.isNotEmpty) columns.add(column);
-  }
-  return columns;
-}
-
-/// Runs of `true` at least [minLength] long, as `(start, end)` (end
-/// exclusive).
-List<(int, int)> _runs(List<bool> values, int minLength) {
-  final runs = <(int, int)>[];
-  int? start;
-  for (var i = 0; i <= values.length; i++) {
-    final on = i < values.length && values[i];
-    if (on && start == null) start = i;
-    if (!on && start != null) {
-      if (i - start >= minLength) runs.add((start, i));
-      start = null;
-    }
-  }
-  return runs;
+  final json = slotsJson(photos, slots);
+  jsonDecode(json); // make sure it's valid JSON
+  stdout.write(json);
 }

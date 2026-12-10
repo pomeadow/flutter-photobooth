@@ -22,6 +22,8 @@ dependencies:
   image: ^4.13.1
   qr_flutter: ^4.1.0
   hand_detection: ^4.3.2
+  # Step 26c: hashes the admin PIN (pure Dart; was already a transitive dependency).
+  crypto: ^3.0.6
 
 # Native build options for OpenCV (pulled in by hand_detection).
 # `imgcodecs` (image-file decoding) is excluded: the app passes raw camera

@@ -7,6 +7,7 @@
 #include <flutter/method_channel.h>
 
 #include <memory>
+#include <string>
 
 #include "win32_window.h"
 
@@ -36,6 +37,7 @@ class FlutterWindow : public Win32Window {
       kiosk_channel_;
   void SetFullScreen(bool full_screen);
   void SetCursorHidden(bool hidden);
+  bool OpenFolder(const std::string& utf8_path);
   bool is_full_screen_ = false;
   bool cursor_hidden_ = false;
   LONG saved_style_ = 0;

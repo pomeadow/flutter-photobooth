@@ -3,7 +3,8 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 
-import '../theme/app_theme.dart';
+import '../theme/theme_art.dart';
+import '../theme/app_palette.dart';
 
 enum BadgeShape {
   /// `counter_css`: radius 20, padding 15.
@@ -34,8 +35,6 @@ class BadgeLabel extends StatelessWidget {
     : text = '$taken / $total',
       shape = BadgeShape.house;
 
-  static const houseAsset = 'assets/ui/buttons/gingerbread.png';
-
   /// The counter's size: gingerbread.png is 1089×839.
   static const houseSize = Size(260, 200);
 
@@ -48,8 +47,6 @@ class BadgeLabel extends StatelessWidget {
   final String text;
   final BadgeShape shape;
 
-  static const _border = BorderSide(color: AppColors.gold, width: 5);
-
   EdgeInsets get _padding => switch (shape) {
     BadgeShape.rounded || BadgeShape.house => const EdgeInsets.all(15),
     BadgeShape.circle => const EdgeInsets.all(10),
@@ -57,28 +54,30 @@ class BadgeLabel extends StatelessWidget {
     BadgeShape.pill => const EdgeInsets.symmetric(vertical: 10, horizontal: 30),
   };
 
-  ShapeBorder get _shape => switch (shape) {
-    BadgeShape.rounded || BadgeShape.house => const RoundedRectangleBorder(
-      side: _border,
-      borderRadius: BorderRadius.all(Radius.circular(20)),
-    ),
-    BadgeShape.circle => const CircleBorder(side: _border),
-    BadgeShape.pill => const StadiumBorder(side: _border),
-  };
+  ShapeBorder _shape(Color gold) {
+    final border = BorderSide(color: gold, width: 5);
+    return switch (shape) {
+      BadgeShape.rounded || BadgeShape.house => RoundedRectangleBorder(
+        side: border,
+        borderRadius: BorderRadius.all(Radius.circular(20)),
+      ),
+      BadgeShape.circle => CircleBorder(side: border),
+      BadgeShape.pill => StadiumBorder(side: border),
+    };
+  }
 
-  Widget _house() {
+  Widget _house(AppPalette palette, ImageProvider art) {
     const size = houseSize;
     return SizedBox.fromSize(
       size: size,
       child: Stack(
         children: [
           Positioned.fill(
-            child: Image.asset(
-              houseAsset,
+            child: Image(
+              image: art,
               fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => const DecoratedBox(
-                decoration: BoxDecoration(color: AppColors.red),
-              ),
+              errorBuilder: (_, _, _) =>
+                  DecoratedBox(decoration: BoxDecoration(color: palette.red)),
             ),
           ),
           // The wall between the roof and the snow.
@@ -91,8 +90,8 @@ class BadgeLabel extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('Photos', style: AppText.onGingerbread(30)),
-                  Text(text, style: AppText.onGingerbread(52)),
+                  Text('Photos', style: palette.text.onGingerbread(30)),
+                  Text(text, style: palette.text.onGingerbread(52)),
                 ],
               ),
             ),
@@ -104,15 +103,25 @@ class BadgeLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (shape == BadgeShape.house) return _house();
+    final palette = AppPalette.of(context);
+    if (shape == BadgeShape.house) {
+      return _house(palette, ThemeArt.of(context).counter);
+    }
     final badge = Container(
       padding: _padding,
-      decoration: ShapeDecoration(color: AppColors.red, shape: _shape),
+      decoration: ShapeDecoration(
+        color: palette.red,
+        shape: _shape(palette.gold),
+      ),
       // Factors of 1 → hug the text rather than expanding to fill the parent.
       child: Center(
         widthFactor: 1,
         heightFactor: 1,
-        child: Text(text, style: AppText.counter, textAlign: TextAlign.center),
+        child: Text(
+          text,
+          style: palette.text.counter,
+          textAlign: TextAlign.center,
+        ),
       ),
     );
 

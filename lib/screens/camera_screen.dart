@@ -7,7 +7,7 @@ import '../services/camera/camera_service.dart';
 import '../services/countdown_controller.dart';
 import '../services/gesture_service.dart';
 import '../services/sound_service.dart';
-import '../theme/app_theme.dart';
+import '../theme/app_palette.dart';
 import '../widgets/badge_label.dart';
 import '../widgets/design_canvas.dart';
 import '../widgets/flash_overlay.dart';
@@ -361,10 +361,8 @@ class _CameraScreenState extends State<CameraScreen> {
               color: Colors.black54,
               child: Text(
                 _camera.deviceName!,
-                style: AppText.label.copyWith(
-                  color: Colors.white,
-                  fontSize: 20,
-                ),
+                style: AppPalette.of(context).text.label
+                    .copyWith(color: Colors.white, fontSize: 20),
               ),
             ),
           ),
@@ -383,14 +381,17 @@ class _CameraScreenState extends State<CameraScreen> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 20),
               decoration: BoxDecoration(
-                color: AppColors.red.withValues(alpha: 0.9),
+                color: AppPalette.of(context).red.withValues(alpha: 0.9),
                 borderRadius: const BorderRadius.all(Radius.circular(20)),
-                border: Border.all(color: AppColors.gold, width: 3),
+                border: Border.all(
+                  color: AppPalette.of(context).gold,
+                  width: 3,
+                ),
               ),
               child: Text(
                 message,
                 textAlign: TextAlign.center,
-                style: AppText.button,
+                style: AppPalette.of(context).text.button,
               ),
             ),
           ),
@@ -428,7 +429,7 @@ class _PalmRing extends StatelessWidget {
         children: [
           DecoratedBox(
             decoration: BoxDecoration(
-              color: AppColors.red.withValues(alpha: 0.9),
+              color: AppPalette.of(context).red.withValues(alpha: 0.9),
               shape: BoxShape.circle,
             ),
           ),
@@ -437,12 +438,17 @@ class _PalmRing extends StatelessWidget {
             child: CircularProgressIndicator(
               value: progress,
               strokeWidth: 12,
-              color: AppColors.gold,
-              backgroundColor: AppColors.gold.withValues(alpha: 0.25),
+              color: AppPalette.of(context).gold,
+              backgroundColor: AppPalette.of(context).gold
+                  .withValues(alpha: 0.25),
             ),
           ),
-          const Center(
-            child: Icon(Icons.back_hand, size: 72, color: AppColors.gold),
+          Center(
+            child: Icon(
+              Icons.back_hand,
+              size: 72,
+              color: AppPalette.of(context).gold,
+            ),
           ),
         ],
       ),

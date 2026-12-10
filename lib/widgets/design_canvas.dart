@@ -1,12 +1,26 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
+import '../theme/app_palette.dart';
 
 /// One image file of a background, with the aspect ratio it was made for.
 class BackgroundVariant {
-  const BackgroundVariant(this.asset, this.aspectRatio);
+  /// A bundled image.
+  const BackgroundVariant(String this.asset, this.aspectRatio) : file = null;
 
-  final String asset;
+  /// An image file on disk (a theme pack's `background.png`, step 26).
+  const BackgroundVariant.file(String this.file, this.aspectRatio)
+    : asset = null;
+
+  /// Asset path, or null for a [file].
+  final String? asset;
+
+  /// File path, or null for an [asset].
+  final String? file;
+
+  ImageProvider get image =>
+      file != null ? FileImage(File(file!)) : AssetImage(asset!);
 
   /// width ÷ height of the image.
   final double aspectRatio;
@@ -58,7 +72,7 @@ class AppBackgrounds {
 /// same on a 1080p kiosk, a laptop, or an iPad.
 ///
 /// Layers (bottom → top):
-/// 1. Plain [AppColors.background] fill over the whole screen.
+/// 1. Plain [AppPalette.background] fill over the whole screen.
 /// 2. Optional [background] image — the variant closest to the screen's
 ///    aspect ratio — cover-fit over the **whole screen** (not just the
 ///    canvas), so letterbox bars on non-16:9 screens (e.g. iPad 4:3) show the
@@ -80,7 +94,7 @@ class DesignCanvas extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: AppColors.background,
+      color: AppPalette.of(context).background,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -93,7 +107,7 @@ class DesignCanvas extends StatelessWidget {
                 );
                 return Image(
                   // Sources are ~4K; decode smaller to save memory (iPad).
-                  image: ResizeImage(AssetImage(variant.asset), width: 2560),
+                  image: ResizeImage(variant.image, width: 2560),
                   fit: BoxFit.cover,
                   filterQuality: FilterQuality.medium,
                 );

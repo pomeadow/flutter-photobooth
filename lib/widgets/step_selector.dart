@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/theme_art.dart';
+import '../theme/app_palette.dart';
 import '../theme/app_theme.dart';
 
 /// "− [value] +" stepper with an optional caption above — "Number of prints".
@@ -73,7 +75,7 @@ class StepSelector extends StatelessWidget {
           if (label != null)
             Padding(
               padding: const EdgeInsets.all(10),
-              child: Text(label!, style: AppText.label),
+              child: Text(label!, style: AppPalette.of(context).text.label),
             ),
           controls,
         ],
@@ -91,8 +93,6 @@ class _StepButton extends StatelessWidget {
     required this.semanticLabel,
     required this.onPressed,
   });
-
-  static const asset = 'assets/ui/buttons/bauble.png';
 
   /// bauble.png is 252×300; the ball (below the cap) is centred 58 % down.
   static const size = Size(84, 100);
@@ -135,12 +135,12 @@ class _StepButton extends StatelessWidget {
             Positioned.fill(
               child: Opacity(
                 opacity: disabled ? 0.4 : 1,
-                child: Image.asset(
-                  asset,
+                child: Image(
+                  image: ThemeArt.of(context).stepper,
                   fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const DecoratedBox(
+                  errorBuilder: (_, _, _) => DecoratedBox(
                     decoration: BoxDecoration(
-                      color: AppColors.red,
+                      color: AppPalette.of(context).red,
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -162,7 +162,11 @@ class _StepButton extends StatelessWidget {
       excludeSemantics: true,
       child: TextButton(
         onPressed: onPressed,
-        style: _style,
+        style: _style.copyWith(
+          textStyle: WidgetStatePropertyAll(
+            AppPalette.of(context).text.stepperButton,
+          ),
+        ),
         child: Text(symbol),
       ),
     );
@@ -173,8 +177,6 @@ class _StepButton extends StatelessWidget {
 /// (`assets/ui/buttons/gingerbread.png`), written across the brown wall.
 class _ValueBox extends StatelessWidget {
   const _ValueBox({required this.value});
-
-  static const asset = 'assets/ui/buttons/gingerbread.png';
 
   /// gingerbread.png is 1089×839.
   static const size = Size(169, 130);
@@ -188,8 +190,8 @@ class _ValueBox extends StatelessWidget {
       child: Stack(
         children: [
           Positioned.fill(
-            child: Image.asset(
-              asset,
+            child: Image(
+              image: ThemeArt.of(context).counter,
               fit: BoxFit.contain,
               errorBuilder: (_, _, _) => const DecoratedBox(
                 decoration: BoxDecoration(color: AppColors.disabledFill),
@@ -204,7 +206,10 @@ class _ValueBox extends StatelessWidget {
             bottom: size.height * 0.26,
             child: Center(
               child: FittedBox(
-                child: Text('$value', style: AppText.onGingerbread(48)),
+                child: Text(
+                  '$value',
+                  style: AppPalette.of(context).text.onGingerbread(48),
+                ),
               ),
             ),
           ),

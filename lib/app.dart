@@ -8,21 +8,26 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import 'config/templates.dart';
+import 'config/theme_pack.dart';
+import 'screens/admin_screen.dart';
 import 'screens/camera_screen.dart';
 import 'screens/print_screen.dart';
 import 'screens/selection_screen.dart';
 import 'screens/share_screen.dart';
 import 'screens/title_screen.dart';
+import 'services/settings_service.dart';
 import 'services/camera/camera_service.dart';
 import 'services/camera/macos_camera_service.dart';
 import 'services/camera/plugin_camera_service.dart';
 import 'services/composite_service.dart';
 import 'services/gesture_service.dart';
 import 'services/gif_service.dart';
+import 'services/kiosk_service.dart';
 import 'services/printer_service.dart';
 import 'services/session_service.dart';
 import 'services/sound_service.dart';
-import 'theme/app_theme.dart';
+import 'theme/app_palette.dart';
+import 'theme/theme_art.dart';
 
 /// Which camera to open by name, e.g. `--dart-define=CAMERA_NAME=Logitech`
 /// (case-insensitive substring). Unset → the automatic choice in
@@ -67,6 +72,18 @@ Future<File> saveAndPrint({
   await printer.printSheet(png, prints: prints, jobName: name);
   return file;
 }
+
+/// Theme pack folder name in `<documents>/photobooth_themes/` (step 26), from
+/// `--dart-define=THEME=<folder>`. Overrides the theme saved by the admin
+/// screen (for development); empty = use the saved one.
+const String themeChoice = String.fromEnvironment('THEME');
+
+/// The admin PIN until one is set on the device (6 digits; step 26), from
+/// `--dart-define=ADMIN_PIN=…`. Default `000000`: change it on first use.
+const String adminPinChoice = String.fromEnvironment(
+  'ADMIN_PIN',
+  defaultValue: SettingsService.fallbackPin,
+);
 
 /// The guest's GIF (made after the camera screen, shown on the share
 /// screen). On unless `--dart-define=GIF=off`. With GIF and Drive both off,
@@ -179,7 +196,7 @@ Future<GuestGif?> makeAndSaveGif({
   return (bytes: gif, file: file);
 }
 
-enum _Screen { title, camera, selection, print, share }
+enum _Screen { title, camera, selection, print, share, admin }
 
 /// App shell: owns the services and switches screens.
 ///
@@ -199,12 +216,38 @@ class PhotoboothApp extends StatefulWidget {
     this.drive,
     this.gestures,
     this.autoCountdown = true,
+    this.palette = AppPalette.christmas,
+    this.art = ThemeArt.builtIn,
+    this.themes,
+    this.settings,
+    this.theme,
+    this.kiosk,
+    this.openFolder,
   });
 
   final CameraService camera;
   final SessionService session;
   final SoundService sounds;
   final TemplateCatalog catalog;
+
+  /// Colours for every screen (step 26: from the active theme pack).
+  final AppPalette palette;
+
+  /// Title background and button artwork (step 26: from the active pack).
+  final ThemeArt art;
+
+  /// Theme packs, settings and the theme in use ([catalog], [palette] and
+  /// [art] come from it). All three are needed for the admin screen (held
+  /// title-screen corner + PIN); without them there is no admin corner.
+  final ThemeLibrary? themes;
+  final SettingsService? settings;
+  final LoadedTheme? theme;
+
+  /// Kiosk mode, when on: the hidden pointer is shown while admin is open.
+  final KioskService? kiosk;
+
+  /// "Open themes folder" in the admin screen (null hides it).
+  final Future<void> Function(Directory folder)? openFolder;
 
   /// Shared, so photo decodes cached while previewing are reused when
   /// printing.
@@ -234,6 +277,16 @@ class PhotoboothApp extends StatefulWidget {
 
 class _PhotoboothAppState extends State<PhotoboothApp> {
   _Screen _screen = _Screen.title;
+
+  /// The look in use; the admin screen can switch it (step 26).
+  late TemplateCatalog _catalog = widget.catalog;
+  late AppPalette _palette = widget.palette;
+  late ThemeArt _art = widget.art;
+  late LoadedTheme? _theme = widget.theme;
+
+  /// For dialogs opened by the shell (the admin PIN), below MaterialApp.
+  final _navigator = GlobalKey<NavigatorState>();
+  bool _askingPin = false;
   bool _starting = false;
   List<String> _photos = const [];
   Selection? _selection;
@@ -283,6 +336,54 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
       }
     } finally {
       if (mounted) setState(() => _starting = false);
+    }
+  }
+
+  bool get _adminAvailable =>
+      widget.themes != null && widget.settings != null && _theme != null;
+
+  /// Title corner held: PIN, then the admin screen.
+  Future<void> _openAdmin() async {
+    final context = _navigator.currentContext;
+    if (_askingPin || _screen != _Screen.title || context == null) return;
+    _askingPin = true;
+    try {
+      await widget.kiosk?.setPointerVisible(true);
+      if (!context.mounted) return;
+      final ok = await askAdminPin(context, widget.settings!);
+      if (!mounted) return;
+      if (ok) {
+        setState(() => _screen = _Screen.admin);
+      } else {
+        await widget.kiosk?.setPointerVisible(false);
+      }
+    } finally {
+      _askingPin = false;
+    }
+  }
+
+  void _closeAdmin() {
+    unawaited(widget.kiosk?.setPointerVisible(false));
+    setState(() => _screen = _Screen.title);
+  }
+
+  /// Puts [theme] into use: colours, art, frames now; sounds reloaded.
+  Future<void> _applyTheme(LoadedTheme theme) async {
+    await widget.sounds.load(
+      bells: theme.bellsSound,
+      shutter: theme.shutterSound,
+    );
+    widget.composer.clearCache();
+    if (!mounted) return;
+    setState(() {
+      _theme = theme;
+      _catalog = theme.catalog;
+      _palette = theme.palette;
+      _art = theme.art;
+    });
+    debugPrint('Theme: switched to ${theme.name}');
+    for (final warning in theme.warnings) {
+      debugPrint('Theme warning: $warning');
     }
   }
 
@@ -406,12 +507,31 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
 
   @override
   Widget build(BuildContext context) {
+    return PaletteScope(
+      palette: _palette,
+      child: ThemeArtScope(art: _art, child: _app()),
+    );
+  }
+
+  Widget _app() {
     return MaterialApp(
       title: 'Flutter Photobooth',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
+      theme: _palette.theme,
+      navigatorKey: _navigator,
       home: switch (_screen) {
-        _Screen.title => TitleScreen(onStart: _starting ? null : _start),
+        _Screen.title => TitleScreen(
+          onStart: _starting ? null : _start,
+          onAdmin: _adminAvailable ? _openAdmin : null,
+        ),
+        _Screen.admin => AdminScreen(
+          library: widget.themes!,
+          settings: widget.settings!,
+          theme: _theme!,
+          onApply: _applyTheme,
+          onClose: _closeAdmin,
+          onOpenFolder: widget.openFolder,
+        ),
         _Screen.camera => CameraScreen(
           camera: widget.camera,
           sounds: widget.sounds,
@@ -425,7 +545,7 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
         _Screen.selection => SelectionScreen(
           photoPaths: _photos,
           initialSelection: _selection,
-          catalog: widget.catalog,
+          catalog: _catalog,
           buildPreview: _buildPreview,
           onNext: (selection) => setState(() {
             _selection = selection;

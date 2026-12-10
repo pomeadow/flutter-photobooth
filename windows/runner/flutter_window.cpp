@@ -2,7 +2,10 @@
 
 #include <flutter/standard_method_codec.h>
 
+#include <shellapi.h>
+
 #include <optional>
+#include <string>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -46,6 +49,11 @@ bool FlutterWindow::OnCreate() {
           const bool* hidden = std::get_if<bool>(call.arguments());
           SetCursorHidden(hidden != nullptr && *hidden);
           result->Success();
+        } else if (call.method_name() == "openFolder") {
+          // Admin screen (step 26): show a folder in Explorer.
+          const std::string* path = std::get_if<std::string>(call.arguments());
+          result->Success(flutter::EncodableValue(
+              path != nullptr && OpenFolder(*path)));
         } else {
           result->NotImplemented();
         }
@@ -88,6 +96,19 @@ void FlutterWindow::SetFullScreen(bool full_screen) {
                  SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
   }
   is_full_screen_ = full_screen;
+}
+
+// Opens [utf8_path] in Explorer. ShellExecute returns a value > 32 on success.
+bool FlutterWindow::OpenFolder(const std::string& utf8_path) {
+  int length = MultiByteToWideChar(CP_UTF8, 0, utf8_path.c_str(), -1, nullptr, 0);
+  if (length <= 0) {
+    return false;
+  }
+  std::wstring path(length, L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, utf8_path.c_str(), -1, path.data(), length);
+  HINSTANCE done = ShellExecuteW(GetHandle(), L"explore", path.c_str(),
+                                 nullptr, nullptr, SW_SHOWNORMAL);
+  return reinterpret_cast<INT_PTR>(done) > 32;
 }
 
 // Hides the mouse pointer over the app (touch kiosk). ShowCursor keeps a

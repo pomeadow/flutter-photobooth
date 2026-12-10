@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import '../config/templates.dart';
-import '../theme/app_theme.dart';
+import '../theme/app_palette.dart';
 import '../widgets/design_canvas.dart';
 import '../widgets/selectable_image.dart';
 import '../widgets/themed_button.dart';
@@ -236,22 +236,23 @@ class _SelectionScreenState extends State<SelectionScreen> {
         filterQuality: FilterQuality.medium,
       );
     } else if (_building) {
-      content = const Center(
-        child: CircularProgressIndicator(color: AppColors.gold),
+      content = Center(
+        child: CircularProgressIndicator(color: AppPalette.of(context).gold),
       );
     } else {
       content = Center(
         child: Text(
           _failed ? "Couldn't make the preview" : 'Pick your photos',
           textAlign: TextAlign.center,
-          style: AppText.label.copyWith(color: Colors.black38),
+          style: AppPalette.of(context).text.label
+              .copyWith(color: Colors.black38),
         ),
       );
     }
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Text('Preview', style: AppText.heading),
+        Text('Preview', style: AppPalette.of(context).text.heading),
         const SizedBox(height: 10),
         SizedBox(width: 480, height: 640, child: content),
       ],
@@ -310,7 +311,11 @@ class _SelectionScreenState extends State<SelectionScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              Text(_hint, style: AppText.heading.copyWith(fontSize: 32)),
+              Text(
+                _hint,
+                style: AppPalette.of(context).text.heading
+                    .copyWith(fontSize: 32),
+              ),
             ],
           ),
         ),
