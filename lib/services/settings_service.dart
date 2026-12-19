@@ -12,6 +12,9 @@ import 'package:path_provider/path_provider.dart';
 /// app updates:
 ///
 /// - [activeTheme]: the theme pack folder name, or null for the built-in look;
+/// - [filtersEnabled]: the "Pick your look" screen (step 27);
+/// - [gesturesEnabled] and [autoCountdown]: hand gestures and the automatic
+///   countdown on the camera screen;
 /// - the admin PIN (6 digits), stored as a salted SHA-256 hash.
 ///
 /// A missing or broken file gives the defaults (built-in theme, the
@@ -21,6 +24,9 @@ class SettingsService {
   SettingsService(
     this.file, {
     required String defaultPin,
+    this.defaultFilters = true,
+    this.defaultGestures = true,
+    this.defaultAutoCountdown = true,
     DateTime Function()? clock,
     Random? random,
   }) : _defaultPin = isValidPin(defaultPin) ? defaultPin : fallbackPin,
@@ -37,11 +43,17 @@ class SettingsService {
   /// `<app documents>/photobooth_settings.json`, loaded.
   static Future<SettingsService> inDocuments({
     required String defaultPin,
+    bool defaultFilters = true,
+    bool defaultGestures = true,
+    bool defaultAutoCountdown = true,
   }) async {
     final docs = await getApplicationDocumentsDirectory();
     final service = SettingsService(
       File(p.join(docs.path, fileName)),
       defaultPin: defaultPin,
+      defaultFilters: defaultFilters,
+      defaultGestures: defaultGestures,
+      defaultAutoCountdown: defaultAutoCountdown,
     );
     await service.load();
     return service;
@@ -58,6 +70,15 @@ class SettingsService {
   static const lockout = Duration(seconds: 60);
 
   final File file;
+
+  /// [filtersEnabled] until the admin sets it (`--dart-define=FILTERS`).
+  final bool defaultFilters;
+
+  /// [gesturesEnabled] until the admin sets it (`--dart-define=GESTURE`).
+  final bool defaultGestures;
+
+  /// [autoCountdown] until the admin sets it (`--dart-define=AUTO_COUNTDOWN`).
+  final bool defaultAutoCountdown;
   final String _defaultPin;
   final DateTime Function() _clock;
   final Random _random;
@@ -99,6 +120,46 @@ class SettingsService {
     } else {
       _data['theme'] = id;
     }
+    await _save();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Guest options
+
+  /// Whether guests get the "Pick your look" screen (step 27). Saved as
+  /// `"filters": true|false`; [defaultFilters] until the admin sets it.
+  bool get filtersEnabled {
+    final value = _data['filters'];
+    return value is bool ? value : defaultFilters;
+  }
+
+  Future<void> setFiltersEnabled(bool on) async {
+    _data['filters'] = on;
+    await _save();
+  }
+
+  /// Whether an open palm can start or shorten the countdown. Saved as
+  /// `"gestures": true|false`; [defaultGestures] until the admin sets it.
+  bool get gesturesEnabled {
+    final value = _data['gestures'];
+    return value is bool ? value : defaultGestures;
+  }
+
+  Future<void> setGesturesEnabled(bool on) async {
+    _data['gestures'] = on;
+    await _save();
+  }
+
+  /// Whether the camera screen counts down by itself; when off, each photo
+  /// starts with a palm or the Capture button. Saved as
+  /// `"autoCountdown": true|false`; [defaultAutoCountdown] until set.
+  bool get autoCountdown {
+    final value = _data['autoCountdown'];
+    return value is bool ? value : defaultAutoCountdown;
+  }
+
+  Future<void> setAutoCountdown(bool on) async {
+    _data['autoCountdown'] = on;
     await _save();
   }
 

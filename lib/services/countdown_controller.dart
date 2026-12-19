@@ -14,7 +14,7 @@ class CountdownController extends ChangeNotifier {
   CountdownController({this.onTick, this.onFinished});
 
   /// Called with each remaining-seconds value, starting with `n`.
-  /// The camera screen starts the sleigh bells on tick 4.
+  /// The camera screen starts the timer sound on tick 3.
   void Function(int remaining)? onTick;
 
   /// Called once when the countdown reaches zero (not when [stop]ped).

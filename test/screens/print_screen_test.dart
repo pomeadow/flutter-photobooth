@@ -22,6 +22,8 @@ ui.Image sheetImage() {
 
 void main() {
   late List<int> printed;
+  late List<String> names;
+  late List<String> nameChanges;
   late int backs;
   late int startOvers;
   late List<bool> outcomes;
@@ -34,11 +36,14 @@ void main() {
     WidgetTester tester, {
     bool share = true,
     bool previewFull = false,
+    String name = 'Alice',
   }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     printed = [];
+    names = [];
+    nameChanges = [];
     backs = 0;
     startOvers = 0;
     outcomes = [];
@@ -50,8 +55,9 @@ void main() {
             if (failSheet) throw Exception('decode failed');
             return sheetImage();
           },
-          printSheet: (sheet, prints) async {
+          printSheet: (sheet, prints, name) async {
             printed.add(prints);
+            names.add(name);
             if (gate != null) await gate!.future;
             if (printError != null) throw printError!;
           },
@@ -59,6 +65,8 @@ void main() {
           onStartOver: () => startOvers++,
           onPrinted: share ? outcomes.add : null,
           previewFull: previewFull,
+          initialName: name,
+          onNameChanged: nameChanges.add,
         ),
       ),
     );
@@ -172,6 +180,68 @@ void main() {
     await tester.tap(find.text('Start Over'));
     expect(backs, 1);
     expect(startOvers, 1);
+  });
+
+  group('guest name', () {
+    Future<void> press(WidgetTester tester, String id) async {
+      await tester.tap(find.byKey(Key('key-$id')));
+      await tester.pump();
+    }
+
+    testWidgets('no name → Print disabled, with a hint', (tester) async {
+      await pumpScreen(tester, name: '');
+      expect(find.text('Tap to type'), findsOneWidget);
+      expect(find.text('Type your name to print'), findsOneWidget);
+      expect(enabled(tester, 'Print Photo'), isFalse);
+    });
+
+    testWidgets('type on the keyboard → Done → Print sends the name', (
+      tester,
+    ) async {
+      await pumpScreen(tester, name: '');
+      await tester.tap(find.byKey(const Key('name-box')));
+      await tester.pump();
+      expect(find.byKey(const Key('name-entry')), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'keyboard fits');
+      expect(
+        tester
+            .widget<GestureDetector>(
+              find.descendant(
+                of: find.byKey(const Key('key-done')),
+                matching: find.byType(GestureDetector),
+              ),
+            )
+            .onTap,
+        isNull,
+        reason: 'Done is disabled while empty',
+      );
+
+      for (final id in ['M', 'A', 'R', 'Y', 'space', 'space', 'A', 'N']) {
+        await press(tester, id);
+      }
+      await press(tester, 'backspace');
+      await press(tester, 'L');
+      expect(find.text('Mary Al|'), findsOneWidget);
+      await press(tester, 'done');
+      expect(find.byKey(const Key('name-entry')), findsNothing);
+      expect(find.text('Mary Al'), findsOneWidget);
+      expect(nameChanges.last, 'Mary Al');
+
+      expect(enabled(tester, 'Print Photo'), isTrue);
+      await tester.tap(find.text('Print Photo'));
+      await tester.pump();
+      expect(names, ['Mary Al']);
+    });
+
+    testWidgets('a name from before (Back to Selection) is kept', (
+      tester,
+    ) async {
+      await pumpScreen(tester, name: 'Bob');
+      expect(find.text('Bob'), findsOneWidget);
+      await tester.tap(find.text('Print Photo'));
+      await tester.pump();
+      expect(names, ['Bob']);
+    });
   });
 
   group('nothing to share (no onPrinted) → popup, as in Python', () {

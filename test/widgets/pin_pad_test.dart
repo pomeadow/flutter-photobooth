@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
+import 'package:flutter_photobooth/theme/app_palette.dart';
 import 'package:flutter_photobooth/widgets/pin_pad.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -148,5 +151,41 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Cancel'));
     await tester.pumpAndSettle();
     expect(await result, isFalse);
+  });
+
+  testWidgets('showPinPad keeps the built-in colours under any theme', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final pack = AppPalette.fromBase(
+      red: const Color(0xFFFFF59D), // pale yellow
+      gold: const Color(0xFF00FFFF),
+      background: const Color(0xFF000000),
+    );
+    late BuildContext context;
+    await tester.pumpWidget(
+      PaletteScope(
+        palette: pack,
+        child: MaterialApp(
+          home: Builder(
+            builder: (c) {
+              context = c;
+              return const SizedBox();
+            },
+          ),
+        ),
+      ),
+    );
+
+    unawaited(showPinPad(context, title: 'PIN', onSubmit: (_) => null));
+    await tester.pumpAndSettle();
+    final pad = tester.element(find.byType(PinPad));
+    expect(AppPalette.of(pad).red, AppPalette.christmas.red);
+    expect(
+      tester.widget<Dialog>(find.byType(Dialog)).backgroundColor,
+      AppPalette.christmas.background,
+    );
   });
 }

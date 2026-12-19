@@ -19,6 +19,10 @@ Future<void> main() async {
   // to the built-in look.
   final settings = await SettingsService.inDocuments(
     defaultPin: adminPinChoice,
+    // The admin's switches start as these build settings (all default on).
+    defaultFilters: filterChoice != 'off',
+    defaultGestures: gestureChoice != 'off',
+    defaultAutoCountdown: autoCountdownChoice != 'off',
   );
   final themeTimer = Stopwatch()..start();
   final themes = await ThemeLibrary.inDocuments();
@@ -33,11 +37,14 @@ Future<void> main() async {
     debugPrint('Theme warning: $warning');
   }
   final sounds = SoundService();
-  await sounds.load(bells: theme.bellsSound, shutter: theme.shutterSound);
+  await sounds.load(timer: theme.timerSound, shutter: theme.shutterSound);
   final camera = createCamera();
-  // --dart-define=GESTURE=off turns hand gestures off (no model, no frames).
+  // The hand model loads only while the admin's "Hand gestures" is on
+  // (starts as --dart-define=GESTURE); switching it on later loads it then.
   // Null too on Windows (no frame stream) or if the models fail to load.
-  final gestures = await createGestureService(camera);
+  final gestures = settings.gesturesEnabled
+      ? await createGestureService(camera, choice: 'on')
+      : null;
 
   final kiosk = KioskService();
   const kioskOn = KioskService.enabledByDefault;
@@ -53,13 +60,16 @@ Future<void> main() async {
       composer: CompositeService(),
       // Mock (log only) by default; --dart-define=PRINTER=network sends each
       // sheet to the print server.
-      printer: createPrinter(),
+      printer: createPrinter(mockFolder: () => session.current?.folder),
       // --dart-define=GIF=off turns the guest GIF off.
       gifs: createGifService(),
+      // --dart-define=FILTERS=off skips the "Pick your look" screen.
+      filters: filterChoice != 'off',
       // --dart-define=DRIVE_SERVER=http://host:8766 turns Drive upload + QR on.
       drive: createDriveUploader(),
       gestures: gestures,
-      // --dart-define=AUTO_COUNTDOWN=off waits for a palm before each photo.
+      loadGestures: () => createGestureService(camera, choice: 'on'),
+      // The admin's "Auto countdown" decides (starts as AUTO_COUNTDOWN).
       autoCountdown: autoCountdownChoice != 'off',
       // Admin screen (step 26): hold the title screen's top-left corner 3 s,
       // then the PIN (--dart-define=ADMIN_PIN, default 000000).

@@ -141,7 +141,7 @@ config file or settings screen.
 |---|---|
 | Primary (red) | **Step 24:** `#A12F35` = oklch(0.48 0.15 22); hover oklch(0.54 …) `#B54245`, pressed oklch(0.41 …) `#8A1522`. Python: `#81151B` |
 | Accent (gold) | **Step 24:** `#DEB866` = oklch(0.8 0.11 85), used for text, borders, and selected outlines. Python: `#C9A961` |
-| Pine green | **Step 24:** `#095C34` = oklch(0.42 0.1 155), from the tree artwork |
+| Pine green | **Step 24:** `#095C34` = oklch(0.42 0.1 155), from the tree artwork. **Removed 2026-12-18** (no widget used it; user's decision) |
 | Screen background | **Step 24:** warm white `#FDFAF4` = oklch(0.985 0.008 80) + the background image on the title screen. Python: `#FFFFFF` |
 | Font | **Step 24: DynaPuff (bundled) everywhere.** Python: Impact (bold) |
 
@@ -199,14 +199,14 @@ copies semantics.
 
 ## Port progress & design decisions
 
-Workflow: one file per step, and the user approves each step before the next. The full step list
-is in `~/.claude/plans/can-you-add-each-mellow-dewdrop.md`. Keep the original step order; the user
-declined pulling the title screen forward.
+Workflow: one file per step, and the user approves each step before the next. The step table is
+at the end of this section. Keep the original step order; the user declined pulling the title
+screen forward.
 
 Every step ends with this checklist:
 1. `dart format lib test test_preview`
 2. `flutter analyze`
-3. `tool/flutter.sh test test --timeout 60s`. The whole suite has been green since step 19 (160 tests at step 22e, 172 at step 22g, 180 at 23b, 194 at 23c, 211 at 23e, 223 after the first real-run fixes, 248 at step 24, 266 at step 25, 263 after installing the new frames, 262 with prints = sheets, 270 at step 26a, 290 at 26b, 301 at 26c, 329 at 26d, 336 at 26e, 339 after the corner fix, 340 after the name-dialog fix, 341 after the image-cache fix, 351 with the pack font).
+3. `tool/flutter.sh test test --timeout 60s`. The whole suite has been green since step 19 (160 tests at step 22e, 172 at step 22g, 180 at 23b, 194 at 23c, 211 at 23e, 223 after the first real-run fixes, 248 at step 24, 266 at step 25, 263 after installing the new frames, 262 with prints = sheets, 270 at step 26a, 290 at 26b, 301 at 26c, 329 at 26d, 336 at 26e, 339 after the corner fix, 340 after the name-dialog fix, 341 after the image-cache fix, 351 with the pack font, 360 at step 27a, 365 at 27b, 371 at 27c, 375 at 27d, 384 with the guest name, 391 with film grain, 431 with print versions and the .m4a sounds).
 4. **No preview renders or mock-ups any more (user's request, step 19).** Check visible work by
    running the app with `flutter run -d macos`, which always uses the real camera. The existing
    `test_preview/` renders are kept but no longer extended.
@@ -457,8 +457,8 @@ Every step ends with this checklist:
   - **Checks each frame's size against its layout** and throws a clear `StateError` otherwise.
     Python silently mis-composited in that case.
   - `forSelectionCount(n)` returns the frames in path order; the first is the default.
-- **Every PNG in `assets/templates/` must be a frame.** Put swatches and other images
-  elsewhere, or loading fails. That's how the misplaced swatches were caught.
+- **Every PNG in `assets/templates/` must be a frame** (or a frame's `Name.print.png` print
+  version, since 2026-12-17). Put swatches and other images elsewhere, or loading fails. That's how the misplaced swatches were caught.
 - Colours are sampled with `dart:ui`'s native decoder, **not the `image` package**. It's faster
   at startup, and no new dependency was needed. `image` is planned for step 12, where
   isolate-based compositing needs it.
@@ -547,8 +547,8 @@ Every step ends with this checklist:
 
 ### SoundService (step 13, `lib/services/sound_service.dart`)
 - Dependency added: `audioplayers` (^6.7).
-- `SoundService.load()` preloads `assets/sounds/multi_sleigh_bells.wav` and
-  `camera_flash_join.wav`. Then: `playBells()` (camera tick 4), `stopBells({fade})`,
+- `SoundService.load()` preloads `assets/sounds/timer.m4a` and
+  `shutter.m4a`. Then: `playTimer()` (camera tick 4), `stopTimer({fade})`,
   `playShutter()`, `dispose()`.
 - Audio sits behind the `SoundEffect` interface (`AudioplayersSoundEffect` is the real one).
   Tests inject fakes, so no audio device is needed.
@@ -556,7 +556,7 @@ Every step ends with this checklist:
   fails to load is skipped. A sound problem must never block a capture.
 - **Differs from Python (for the "smoothen sounds" item):** `stopBells()` **fades out over
   250 ms** (10 volume steps) instead of cutting off. `fade: Duration.zero` gives Python's hard
-  stop. Calling `playBells()` during a fade cancels it.
+  stop. Calling `playTimer()` during a fade cancels it.
 - Tests: `test/services/sound_service_test.dart`: asset paths, capture order, the fade, cancel,
   swallowed failures, a failed load being skipped, dispose.
 
@@ -794,7 +794,7 @@ Every step ends with this checklist:
 
 ### CameraScreen (step 19, `lib/screens/camera_screen.dart`)
 - `CameraScreen(camera:, sounds:, onPhoto:, onBack:, onDone:, photosToTake: 4,
-  firstCountdown: 10, nextCountdown: 5, bellsAt: 4, showCaptureButton: true)`.
+  firstCountdown: 10, nextCountdown: 5, timerSoundAt: 4, showCaptureButton: true)`.
 - Top bar as in Python: Back | counter | timer | Capture, stretched 1:2:2:1, 160 px high.
   Below: the preview, **mirrored with `Transform.flip`**, inside the `FlashOverlay`.
 - The timer badge is hidden while idle and shows "Time's up!" at 0.
@@ -981,7 +981,7 @@ Every step ends with this checklist:
   options (width, speed, play once), mixed photo shapes, empty list, `saveGif` naming and
   listing.
 
-### GIF in the guest flow (step 22d, user's decisions)
+### GIF in the guest flow (step 22d, user's decisions; **timing and saving changed in step 27c**, see "Photo looks")
 - **All 4 captured photos** (not the selection), made **in the background as soon as the camera
   finishes**, so it's ready by the print screen (~1.7 s while the guest picks photos).
 - App shell (`lib/app.dart`):
@@ -1111,7 +1111,7 @@ Every step ends with this checklist:
     `android/app/src/main/AndroidManifest.xml` (only debug adds it). This also affects the
     print server.
 
-### Hand-gesture capture (step 23, in progress; plan: `~/.claude/plans/implement-hand-gesture-capture-reflective-wozniak-of-1e4dafc9-d2da-4c45-9fb9-0a4e4848a547.md`)
+### Hand-gesture capture (step 23, in progress)
 - **User's decisions:**
   - An **open palm** cuts the countdown short to 3 s.
   - `AUTO_COUNTDOWN=on|off`: when off, the screen waits for a palm. It's forced on whenever
@@ -1332,15 +1332,14 @@ Every step ends with this checklist:
 - **Process:**
   - Palettes and button ideas were compared on a private page
     (https://claude.ai/artifact/UyeWMb2etuyeZknDAvx7Pp).
-  - The user chose **red, gold and green** and **trees for START, gift boxes for the other
-    buttons**, and **draws the artwork themselves**. Missing art uses placeholders (the old
-    widgets in the new colours).
+  - The user chose **red, gold and green** and **hand-drawn button art**, and **draws the
+    artwork themselves**. Missing art uses placeholders (the old widgets in the new colours).
 - **Colours (`lib/theme/app_theme.dart`, `lib/theme/oklch.dart`):**
   - Chosen in OKLCH, as the user asked. `oklch(l, c, h)` converts like CSS and lowers chroma to
     fit sRGB.
   - `AppColors` stay `const` hex (widgets use them in const constructors).
     `test/theme/app_theme_test.dart` pins each one to its OKLCH value. Hover and pressed shades
-    change only L. Added `AppColors.pine`.
+    change only L. Added `AppColors.pine` (removed 2026-12-18).
 - **Font:** `AppFonts.display = 'DynaPuff'` (bundled variable font), with no fallback. Variable
   fonts ignore `fontWeight`, so `AppText`'s base style sets `FontVariation('wght', 700)`.
 - **Artwork (`assets/ui/buttons/`, registered in `pubspec.yaml`):**
@@ -1349,13 +1348,13 @@ Every step ends with this checklist:
     canvas: the art shows small and off-centre, and the invisible margin catches taps.
   - Trimmed with stdlib Python (no PIL on this Mac) to find the alpha bounding box, then
     `sips --cropOffset y x -c h w` and `sips -Z`. Originals are kept outside the repo.
-  - `start_trees.png` 1600×796; `timer_tree.png` 474×720.
-- **`TreeStartButton` (`lib/widgets/tree_start_button.dart`)** replaces `DecorativeButton` on the
-  title screen.
-  - It's 760 wide, bottom-centre, 80 px from the bottom as before.
-  - A code-drawn red ribbon (`RibbonPainter`: notched tails and a gold inset outline) carries
-    the label across the trunks; the artwork has no banner.
-  - Hover scales it to 1.03 and pressing to 0.95, with a darker ribbon. Disabled is 50 % opacity.
+  - `timer_tree.png` 474×720 is the only built-in button art left (the rest was removed; see
+    below).
+- **START** replaced `DecorativeButton` on the title screen. Today it is `StartButton`
+  (`lib/widgets/start_button.dart`): the code-drawn red ribbon (`RibbonPainter`: notched tails,
+  gold inset outline), bottom-centre, 80 px from the bottom; hover 1.03, pressed 0.95 with a
+  darker ribbon, disabled 50 %. A theme can replace it with its own picture (see "START from
+  the theme").
   - **`DecorativeButton` is kept** (with its tests), unused, in case the user wants it back.
 - **`TreeTimer` (`lib/widgets/tree_timer.dart`)** replaces the circle timer on the camera screen.
   - The tree is **220 high** (user: 160 was too small) in an `OverflowBox`, so it overhangs
@@ -1366,27 +1365,25 @@ Every step ends with this checklist:
 - **Backgrounds:** the camera, selection, print and share screens now use
   `AppBackgrounds.transparent` (gold line art with the church logo; user's request). Python left
   them plain white. The title screen keeps `AppBackgrounds.solid`.
-  **Removed again on 2026-12-05 (user's request, after the gift/gingerbread/bauble art went in):**
+  **Removed again on 2026-12-05 (user's request):**
   those four screens are plain warm white (`AppColors.background`) again. `AppBackgrounds.transparent`
   and its PNGs are kept, unused, in case it comes back (one line per screen:
   `background: AppBackgrounds.transparent`).
-- **Gift, gingerbread and bauble art (2026-12-05).** Exported transparent on the iPad canvas,
-  trimmed to the drawing (originals in `~/Downloads/designs/ui_originals/`):
-  `gift_button.png` 613×554, `gingerbread.png` 1089×839, `bauble.png` 252×300.
-  - **Gift button: tried and reverted (user's choice, same day).** `ThemedButton` is the red/gold
-    rounded button again (step 4 + step 24 colours); `gift_button.png` stays in the folder,
-    unused. The selection screen's Start Over / Next are stacked again, the print screen's row is
-    a plain `Row` again.
-  - **Stepper −/+ = baubles** (84×100, symbol centred on the ball, `Alignment(0, 0.16)`), hover
-    1.06 / pressed 0.92, disabled 40 %. **Value box = the gingerbread house** (169×130), the number
-    on the wall in `AppText.onGingerbread` (cream, dark brown outline).
-  - **Photo counter = the gingerbread house** (`BadgeLabel.counter`, new `BadgeShape.house`,
-    260×200): "Photos" over "N / 4". It overhangs the 160 px top bar (`OverflowBox`), like the
-    timer tree. Its text changed from "Photos: N / 4" to "N / 4" + "Photos" (tests updated).
+- **Counter and stepper art (2026-12-05; built-in art removed later, now from theme packs
+  only):** with a pack's art,
+  - **stepper −/+** are 84×100 (`stepper.png` 252×300), the symbol at `symbolCentre`
+    (`Alignment(0, 0.16)`); hover 1.06 / pressed 0.92, disabled 40 %;
+  - the **print-count box** is 169×130 (`counter.png` 1089×839), the number written across it
+    in `AppText.onArt` (cream, dark brown outline);
+  - the **photo counter** (`BadgeLabel.counter`, `BadgeShape.counter`, `counterArtSize`
+    260×200) shows "Photos" over "N / 4" and overhangs the 160 px top bar (`OverflowBox`), like
+    the timer tree.
+  - A hand-drawn regular button was tried and reverted the same day: `ThemedButton` is the
+    red/gold rounded button (step 4 + step 24 colours).
 - **Not checked on screen yet:** the art's size and placement, and DynaPuff at each text size
   (e.g. "Photos: 4 / 4" in the counter). Check with `tool/flutter.sh run -d macos`.
 
-### Flexible frame templates (step 25, user-requested; plan: `~/.claude/plans/i-have-a-new-purrfect-rivest-of-0c5fe185-6286-4741-84c0-3c59c70f2146.md`)
+### Flexible frame templates (step 25, user-requested)
 - **Why:** the user has new designs ("OCC Christmas Strips", 7 of them) with different slot
   positions, and wants to switch frames in and out without code changes.
 - **User's decisions:**
@@ -1466,7 +1463,7 @@ Every step ends with this checklist:
 - **Not run on screen yet** with the new frames installed: check that the longer hint fits at
   DynaPuff 32 px, and that photos sit in the windows.
 
-### Theme packs + admin screen (step 26, done; plan: `~/.claude/plans/how-much-lag-will-giggly-charm-of-8a4f9412-0c45-41ce-a734-7929527333a7.md`)
+### Theme packs + admin screen (step 26, done)
 - **Why (user's decisions, 2026-12-09):** re-theme an event without code. Everything
   event-specific lives in **one folder per theme** (`<documents>/photobooth_themes/<pack>/`:
   `theme.json` colours, `background.png`, `frames/`, `buttons/` at exact pixel sizes,
@@ -1475,6 +1472,9 @@ Every step ends with this checklist:
   slots auto-detected (the `find_slots` code moves into `lib/`) and must be confirmed. The
   choice persists in `photobooth_settings.json`.
 - **26a — runtime palette (`lib/theme/app_palette.dart`):**
+  - **2026-12-18: `pine` removed everywhere** (`AppColors`, `AppPalette`, `fromBase`,
+    `theme.json`, "New theme from built-in"): no widget ever used it. The user removed it from
+    their packs; a leftover `"pine"` key is simply not read.
   - `AppPalette(red, redHover, redPressed, gold, pine, background)`; `AppPalette.christmas` =
     the `AppColors` consts; `AppPalette.fromBase(red, gold, pine, background)` derives
     hover/pressed by moving OKLCH lightness +0.06 / −0.07 (`toOklch`, new in
@@ -1486,7 +1486,7 @@ Every step ends with this checklist:
   - Gold text: `palette.text.heading/label/button/counter/decorativeButton/stepperValue`
     (= `AppText.*` recoloured, cached per palette). `AppText` stays the size/font source.
   - Not themeable (stay in `AppColors`/`AppText`): flash white, `disabledFill`, the white
-    stepper glyphs, the gingerbread text.
+    stepper glyphs, the text on counter art.
   - `AppTheme.light` was removed; it's `palette.theme` now.
   - Painters take their colours as fields (`RibbonPainter(fill:, outline:)`).
   - Tests: `test/theme/app_palette_test.dart` (round trip, derived shades, scope, widgets
@@ -1494,10 +1494,11 @@ Every step ends with this checklist:
 - **26b — theme packs (`lib/config/theme_pack.dart`, `lib/theme/theme_art.dart`):**
   - `ThemeLibrary(root)` / `.inDocuments()` (`<documents>/photobooth_themes/`, created).
     `list()` (folders, sorted, hidden skipped, name from `theme.json`), `load(id)` →
-    `LoadedTheme` (id, name, palette, art, catalog, bellsSound, shutterSound, **warnings**),
+    `LoadedTheme` (id, name, palette, art, catalog, timerSound, shutterSound, **warnings**),
     `loadBuiltIn()`. Null/empty id = built-in; a missing pack or an id with `/` `\` = built-in +
     warning. **Nothing in a pack throws**: every problem is a warning and that item falls back.
-  - `theme.json`: `name`, `colours` (or `colors`) `red/gold/pine/background` as `#RRGGBB`
+  - `theme.json`: `name`, `colours` (or `colors`) `red/gold/background` as `#RRGGBB` (`pine`
+    until 2026-12-18)
     (`parseHex`). Shades are derived only when red is given; otherwise the exact built-in
     shades are kept.
   - **Art = `ThemeArt` (title background + `start/timer/counter/stepper` ImageProviders) in a
@@ -1515,7 +1516,7 @@ Every step ends with this checklist:
     `FrameTemplate.files` (null = bundle) tells `CompositeService` where to read the frame;
     `asset` is the full file path for pack frames (also the cache key). `name` splits on `/`
     and `\`.
-  - Sounds: `sounds/bells|shutter.{wav,mp3,m4a}`. `SoundService.load(bells:, shutter:)` takes
+  - Sounds: `sounds/timer|shutter.{wav,mp3,m4a}`. `SoundService.load(timer:, shutter:)` takes
     asset paths or files (`DeviceFileSource`), disposes earlier sounds (so it can reload on a
     theme switch) and **falls back to the built-in sound** if a file fails.
   - **For now the theme is chosen with `--dart-define=THEME=<folder>`** (`themeChoice`), until
@@ -1545,7 +1546,8 @@ Every step ends with this checklist:
     `detectSlotsSync`, `detectSlots` (`Isolate.run`), `slotsJson`. `tool/find_slots` now
     imports that file by relative path (`// ignore: avoid_relative_lib_imports`), so there's one
     copy; the tool still runs standalone (checked on OCC frame 1).
-  - `FrameLayout.withBleed(px)` (grows slots, clamped to the frame), `FrameTemplate.withLayout`.
+  - `FrameLayout.withBleed(px)` (grows slots, clamped to the frame), `FrameTemplate.withLayout`
+    (**both removed 2026-12-17 with edge bleed**, see "Print versions of frames").
     `TemplateCatalog.loadFrom(onSkip:)` now gets `(path, problem)`.
   - `theme_pack.dart`: `FrameOptions` (`theme.json` → `"frames": {"hidden": [...], "default":
     name, "bleed": {name: px}}`, 0–100 px; names = file name without extension), applied in
@@ -1620,7 +1622,7 @@ Every step ends with this checklist:
   `showDialog`s still got the pack font) and **the PIN pad the
   built-in font** (`palette.withFont(null)`), so a pack font can't make them unreadable.
   - The font travels in the palette: `AppPalette.fontFamily` (null = `AppFonts.display`),
-    `withFont`, `font`; `palette.text.*` (now also `stepperButton`, `onGingerbread(size)`) and
+    `withFont`, `font`; `palette.text.*` (now also `stepperButton`, `onArt(size)`) and
     `palette.theme` use it, and it's part of `==`, so `PaletteScope` rebuilds on a font change.
     **Widgets must use `palette.text.*`, not `AppText.*`, or they miss the pack font.**
   - `ThemeLibrary._font` checks the magic bytes (`looksLikeFont`: `OTTO`, `true`, `ttcf`,
@@ -1631,8 +1633,335 @@ Every step ends with this checklist:
     `ThemeLibrary(loadFont:)` is the test seam. Not copied by "New theme from built-in".
   - Tests: `theme_pack_test.dart` font group (6), `app_palette_test.dart` (font styles, system
     theme, widgets take the font), `admin_screen_test.dart` (admin text not in the pack font).
+- **Admin colours fixed too (2026-12-18, user's decision):** the admin screen followed the
+  pack's `red` (title bar, and Material 3 `ColorScheme.fromSeed` tints everything from it), so a
+  light pack red made the white title unreadable. `AdminScreen` now wraps its body in
+  `PaletteScope(palette: AppPalette.christmas)` + `Theme(AppPalette.christmas.systemFontTheme)`.
+  **`PaletteScope` is an `InheritedTheme`** (`wrap`), so dialogs opened from the admin screen
+  (Change PIN, slots, New theme) keep the fixed palette. The guest screens use the pack's
+  colours. **The admin PIN pad too (user's request, same day):** `showPinPad` wraps its dialog
+  in `PaletteScope(AppPalette.christmas)` (it already used the built-in font), so the corner
+  PIN can't be made unreadable either. Test: `pin_pad_test.dart` "keeps the built-in colours". Tests: `admin_screen_test.dart` ("keeps
+  the built-in colours with any pack"), `app_admin_test.dart` (reads the shell's outermost
+  scope).
 - **Not checked on screen yet:** the whole admin flow on the Mac and iPad, Finder opening from
   the sandboxed app, and a real pack's art/background/sound.
+
+### Photo looks (step 27, in progress)
+- **User's decisions (2026-12-10):** colour looks only (no overlay art), built-in presets only,
+  one look for the whole session for now (per-photo later), a **separate Look screen between
+  the camera and selection** so the GIF can be made with the look, an **admin on/off switch**
+  (default from `--dart-define=FILTERS=on|off`), and a Back button from selection to the Look
+  screen. The GIF is encoded per look and **saved + uploaded once, at Print**, so only the final
+  look's GIF lands on disk/Drive.
+- **27a — done:** `lib/config/photo_filters.dart`: `PhotoFilter(id, label, matrix)` with
+  `colorFilter`, `byId`, and `presets` = Original, Film, Black & White, Sepia, Warm, Cool,
+  Vintage. Built from small matrix helpers (saturation, contrast, gain/offset, mix, chain).
+  Film = saturation 0.8 → contrast 0.85 → warm-highlight/cool-shadow gain + offset (lifted
+  blacks); no grain (a matrix can't do it).
+  - `CompositeService.compose(..., filters: Map<path, PhotoFilter>)`: the look goes on the
+    **photo** paint only; the frame and background never change. Keyed by path, so per-photo is
+    a UI-only change later. The decoded-photo cache is unaffected.
+  - `GifService.create(..., filter:)`: the look goes on the crop paint before RGBA extraction.
+  - Tests: `test/config/photo_filters_test.dart`, a "colour looks" group in
+    `composite_service_test.dart`, and a GIF test.
+- **27b — done:** `lib/screens/filter_screen.dart`: `FilterScreen(photoPaths:, onNext(PhotoFilter),
+  onStartOver, initial:, filters:, imageFor:)` on the design canvas. "Pick your look" (40 px), the
+  photos 2×2 at 560×315 each through the current look (`ColorFiltered`, instant), then a row
+  of 150×112 look tiles (the first photo through each look, 12 px radius, 5 px gold ring when
+  chosen, label 22 px scaled down to fit) and Start Over / Next (compact). Every image is
+  decoded at 640 wide, so the grid and the tiles share one decode per photo. Tiles have
+  semantics `Look <label>` and keys `look-<id>`; the photos `look-photo-<path>`.
+  Tests: `test/screens/filter_screen_test.dart` (5).
+- **27c — done (shell wiring):**
+  - Flow: camera `onDone` → `_afterCamera` (list photos, make `GuestGifs`, start the Drive
+    folder) → `_Screen.look` (`FilterScreen`) when `PhotoboothApp(filters:)` is on, else straight
+    to selection with Original. `_chooseLook(look)` starts that look's GIF encode, then selection.
+    `--dart-define=FILTERS=off` (`filterChoice`, default on) → `filters: false` in `main`; the
+    constructor default is `false`, so older shell tests are unchanged.
+  - `SelectionScreen(onBack: ValueChanged<Selection?>?)` adds a **Back** button (beside Start
+    Over, above Next) that reports the current picks (null while the count is invalid). The shell
+    keeps them in `_selection` and opens the Look screen with the current look; coming back
+    restores them through `initialSelection`.
+  - The preview and the print sheet are composed with `_lookFor(photos)` (empty map for
+    Original).
+  - **`lib/services/guest_gifs.dart` replaces `makeAndSaveGif`** (removed from `app.dart`;
+    `GuestGif` moved there): `GuestGifs(gifs, photos, session, sessions, drive)`.
+    - `encode(look)` is cached per look id.
+    - `commit(look)` runs once: it saves into the session the photos came from, then uploads to
+      Drive (same file name as before; failures are only logged).
+    - The shell commits at the **start of `_printSheet`** (even if the print then fails) and sets
+      the share screen's `_gif` to that look's encode. **Start Over before Print now leaves no GIF
+      on disk or Drive** (before 27c one was saved anyway).
+    - `_shareSession` became `_shareFolder` (folder only; the GIF upload moved into `commit`).
+    - The print screen's "nothing to share" check is now `_guestGifs == null && _driveFolder ==
+      null`.
+  - Tests: `guest_gif_test.dart` ported to `GuestGifs` + a "per look" group (encode once per look,
+    commit only the final look, upload once, Start Over saves nothing, the real encoder applies
+    the look); `selection_screen_test.dart` (no Back by default; Back reports picks).
+    **There's no shell test from camera to the Look screen**: no shell test drives the camera
+    through 4 captures yet. Check it on screen.
+- **27d — done (admin switch):**
+  - `SettingsService.filtersEnabled` / `setFiltersEnabled(bool)` (`"filters": true|false`;
+    non-bool → default). `SettingsService(defaultFilters:)` / `inDocuments(defaultFilters:)`;
+    `main` passes `filterChoice != 'off'`, so the dart-define is only the default until the admin
+    sets it.
+  - `AdminScreen`: a **"Guest options"** card (above Admin PIN) with `SwitchListTile`
+    `Key('filters-switch')` "Colour looks", saved through `_run`.
+  - Shell: `_filtersOn` = `settings?.filtersEnabled ?? widget.filters`, read when the camera
+    finishes (so it applies to the next guest) and for selection's Back.
+  - README: the guest flow, the GIF timing, the admin option, and the `FILTERS` note.
+  - Tests: `settings_service_test.dart` (3), `admin_screen_test.dart` (1). **Not tested in the
+    shell** (admin off → the next guest skips the Look screen): same reason as 27c.
+- **After the first on-screen look (2026-12-10, user's feedback):**
+  - The selection screen's photo tiles showed the plain photos. `SelectionScreen(look:)` /
+    `SelectableImage(look:)` now show them through the look (the strip preview already had it).
+  - "Film doesn't look grainy enough": **`lib/config/film_grain.dart`** adds grain.
+    `FilmGrain.texture` is a 256×256 grey noise tile (fixed seed, made once with
+    `toImageSync`), and `FilmGrain.paint(canvas, rect, strength, seed:)` draws it over a photo
+    with `BlendMode.overlay`. The grain size follows the photo (~320 grains across), so the
+    print, the GIF and the screens match. `PhotoFilter.grain` (0 = none) is **0.20 for Film** (was 0.35);
+    the other looks have none. The composite seeds the grain per slot and the GIF per frame (so
+    it shimmers).
+  - `lib/widgets/photo_look.dart`: `PhotoLook(filter, child)` = `ColorFiltered` + a grain
+    `CustomPaint` (`Key('film-grain')`), used by the Look screen and the selection tiles.
+  - Tests: `film_grain_test.dart` (3), Film grain in the composite and GIF tests, the Look
+    screen and selection tile tests, `only Film has grain`.
+- **User's on-screen checklist (pending)**, run with `tool/flutter.sh run -d macos`:
+  - [ ] After the 4th photo, "Pick your look" opens; the 4 photos and 7 tiles fit, labels are readable.
+  - [ ] Tapping a tile changes all 4 photos at once; the gold ring moves.
+  - [ ] Film looks right (faded, warm highlights / cool shadows, grain at 0.20); the grain
+        shows on the Look screen, the selection tiles and preview, the print and the GIF.
+  - [ ] The selection screen's photo tiles show the look.
+  - [ ] The other looks: B&W, Sepia, Warm, Cool and Vintage are all distinct and pleasant.
+  - [ ] Selection: Back / Start Over sit side by side above Next and fit; the preview shows the look and
+        the frame keeps its colours.
+  - [ ] Back → Look screen keeps the look; Next → selection restores the picked photos and frame.
+  - [ ] Print: the sheet and the saved `final_composite_*.png` have the look.
+  - [ ] Share: the GIF plays in the chosen look (also after Back + changing the look: the new look).
+  - [ ] Session folder: exactly one `animation_*.gif` after printing; none after Start Over
+        before printing. With Drive on: only that GIF is uploaded.
+  - [ ] Admin → Guest options → Colour looks off → next guest skips the Look screen (no Back on
+        selection); on again → it's back, and it survives an app restart.
+  - [ ] `--dart-define=FILTERS=off` on a fresh settings file → the switch starts off.
+
+### Guest name for the print server (2026-12-10, user's request)
+- **User's decisions:** the print server wants a `name` form field; the name is **required**
+  (Print disabled until typed, with every printer, mock included); typed on an **on-screen
+  keyboard** (kiosk touchscreens don't reliably show the system keyboard).
+- `PrinterService.printSheet(..., name:)`. `NetworkPrinterService.formBody(name:)` adds a `name`
+  part after `copies` (CR/LF → space, trimmed; left out when empty). `MockPrinterService.names`
+  records them. `saveAndPrint(name:)`.
+- `lib/widgets/name_keyboard.dart`: `NameKeyboard(onKey, onDone)`, with QWERTY rows plus `-`,
+  `⌫`, Space and Done (100×84 keys in red/gold, `Key('key-<A|space|backspace|done>')`).
+  `typeNameKey(current, key)` gives title case after the start/space/hyphen, no leading or
+  double breaks, and at most `maxNameLength` = 20.
+- `PrintScreen(initialName:, onNameChanged:)`; `printSheet` is now `(sheet, prints, name)`.
+  - Under the stepper: "Your name" and a 440×80 box (`Key('name-box')`, "Tap to type"), plus
+    a red "Type your name to print" while it's empty.
+  - Tapping the box opens a full-canvas overlay **inside the `DesignCanvas`** (`Key('name-entry')`;
+    a `Stack` layer, not `showDialog`, so it scales with the 1920×1080 canvas). It shows the
+    name with a caret (`Key('name-typed')`) and the keyboard. Done (disabled while empty) closes
+    it.
+- Shell: `_guestName` survives Back to Selection and is reset in `_toTitle`.
+- Tests: `name_keyboard_test.dart` (4), a "guest name" group in `print_screen_test.dart` (3),
+  network name field + empty name left out (2), mock names, pipeline.
+- **User's on-screen checklist (pending):**
+  - [ ] The name box fits under the stepper; the keyboard overlay fits on 1080p and the iPad.
+  - [ ] Keys respond on the touchscreen (pressed shade); typing gives title case; ⌫ works.
+  - [ ] Print is disabled until a name is typed; the server receives `name` (check its log).
+  - [ ] Back to Selection → Next keeps the name; Start Over clears it for the next guest.
+
+### Title-screen instructions (2026-12-10, user's request)
+- The user's hand-drawn "how it works" picture (4 panels: poses + open palm, pick your look,
+  choose your template, wait for the print / download the GIF) sits **above START**
+  (user's choice).
+- **Layout rule (user's decision): every theme picture is trimmed; the app only centres and
+  scales it.** The title screen has one `TitleScreen.margin` (40) around the picture (canvas
+  edges and START) and START at `startBottom` (80) from the bottom; the picture is
+  contain-fitted and centred in that area (1840×800 at 1920×1080, so about 1170×800 for the
+  built-in one). No per-picture padding. README → theme packs states the rule for pack authors.
+- **The tree art was removed from START (user's request, "so the scale can change"):**
+  `ThemeArt.start` is nullable and null in `builtIn`; "New theme from built-in" no longer
+  copies it.
+  START is now `RibbonButton` (`lib/widgets/ribbon_button.dart`; **renamed `StartButton` / `start_button.dart` on 2026-12-19**): the red ribbon with the gold
+  outline and notched tails (`RibbonPainter`) on its own, 640×120, bottom-centre, 80 px from
+  the bottom; same hover/press/disabled behaviour. (Since 2026-12-18 a pack's
+  `buttons/start.png` replaces it; see "START from the theme".)
+- `assets/ui/instructions.png`: trimmed from the 2388×1668 iPad export (original in
+  `~/Downloads/instructions.png`) to the drawing + 10 px and scaled to **1800×1230**. The
+  panel insides are transparent, so the background shows through.
+- `ThemeArt.instructions` (`instructionsAsset`); **a pack's `instructions.{png,jpg,jpeg}` in
+  the pack root replaces it** (user's choice), any size; an unreadable one → warning +
+  built-in. "New theme from built-in" copies it. A broken image leaves the space empty
+  (`errorBuilder`). Semantics: `TitleScreen.instructionsLabel`.
+- Tests: title screen (placement, built-in image, label), theme pack (pack override, bad
+  file, createFromBuiltIn).
+- **Not checked on screen yet:** the size and readability over the background on the Mac and
+  the iPad.
+
+### Built-in look without counter / stepper art (2026-12-10, user's request)
+- Counter and stepper art come only from themes: `ThemeArt.counter` / `stepper` are
+  **nullable** and **null in `ThemeArt.builtIn`**; a pack's `buttons/counter.png` /
+  `buttons/stepper.png` (exact sizes) adds them.
+- Without art: the photo counter is the plain red/gold rounded badge reading **"Photos: N / 4"**
+  (Python's text); the stepper is Python's **80×80 red buttons** (radius 10, white symbol,
+  hover/pressed shades, `disabledFill` when disabled) and the **120×80 value box** (`#F5F5F5`,
+  2 px red border, gold 36 px). With art, the layouts above apply.
+- The built-in drawings were deleted from the repo on 2026-12-18 (user's decision), with
+  `ThemeArt.counterAsset` / `stepperAsset`. Widget tests use in-memory images of the pack sizes
+  (`frameImage(1089, 839)`, `frameImage(252, 300)`). `assets/ui/buttons/` holds only
+  `timer_tree.png`.
+- Tests: `badge_label_test.dart`, `step_selector_test.dart` (both looks), camera screen
+  counter text, theme pack.
+
+### Timer sound starting late (2026-12-10, user confirmed on the Mac)
+- On macOS a stopped sound (paused + rewound by audioplayers) started late when played again,
+  so on photos 2–4 the countdown voice lagged and the capture cut off its "1". Only the first
+  play, from a freshly loaded sound, was on time.
+- Fix: `PreparedSoundEffect` (`sound_service.dart`, the default `SoundEffect`) reloads the
+  sound in the background after every stop or natural end (`SoundPlayer.unload` = audioplayers
+  `release()`, then `prepare`), so every play starts a freshly loaded sound. **`release()` is
+  required:** audioplayers_darwin ignores setting the same source again. `SoundPlayer` /
+  `AudioplayersSoundPlayer` is the seam; tests: `prepared_sound_effect_test.dart` (7).
+- **Check on the Mac:** all four countdowns should sound in time.
+
+### USB webcams + the app's own iPad camera (2026-12-10, user's request)
+- **Found on the iPad:** a USB-C webcam was never used. The published `camera_avfoundation`
+  (0.11.1, the latest, and `main`) discovers only built-in cameras, and its Dart API can't
+  change that (only `create(cameraName)`, settings, and the image stream cross the channel).
+- **A patched copy was tried and removed.** It listed the webcam, but the app then closed on
+  every camera start: the plugin's per-frame code reads iPad-only sensor data
+  (`Int64(exposureDuration.seconds * 1e9)` is NaN for a webcam, so it traps). **The user dislikes
+  patching packages** (see memory), so the iPad got its own camera instead.
+- **`ios/Runner/PhotoboothCamera.swift` (our native code, registered in `AppDelegate`'s
+  `didInitializeImplicitFlutterEngine`, added to `Runner.xcodeproj`)**, written per Apple's
+  "prefer an external camera" guidance:
+  - `list`: one `AVCaptureDevice.DiscoverySession` with `.external` (iPadOS 17+) and
+    `.builtInWideAngleCamera` → `[{id, name, kind: external|front|back}]`; may be empty.
+  - `start {id, height}`: permission, then an `AVCaptureSession` with every add checked
+    (`canAddInput/canAddOutput`); preset 1080p if supported, else `.high`; BGRA
+    `AVCaptureVideoDataOutput`; `AVCapturePhotoOutput` only if supported. Upright via the
+    iOS 17 `RotationCoordinator` (else the interface orientation). The preview is a
+    `FlutterTexture` with the newest frame. Not mirrored.
+  - `takePicture`: the photo output's JPEG, or the newest video frame as JPEG
+    (`CIContext.jpegRepresentation`, 0.92) when the camera has no photo output or it fails.
+  - Frames (`photobooth/camera/frames`): BGRA, at most ~10/s, one in flight, only while Dart
+    listens; **no sensor data is read**; no force-unwraps.
+  - Session runtime errors and `AVCaptureDevice.wasDisconnectedNotification` → native
+    `error` call → `CameraService.reportError` ("Camera problem"), not a crash.
+- **Dart: `lib/services/camera/ios_camera_service.dart`**: `IosCameraBackend` (seam),
+  `ChannelIosCameraBackend`, `IosCameraService` (list → `CameraChoice.pick`: `CAMERA_NAME`,
+  external, front → start; `Texture` preview like `MacosCameraService`). `createCamera()` uses it
+  on iOS; **`PluginCameraService` is now Windows-only in practice** (its iOS frame code stays, unused).
+- Type-checked with `swiftc -typecheck` (iOS 18.2 SDK, iOS 15 target, with the bridging
+  header). **Verified on the user's iPad with their USB webcam (2026-12-11): "works fine".**
+- Tests: `test/services/ios_camera_service_test.dart` (12: choice, empty list, capture, frames,
+  errors, the channel mapping).
+- Other platforms: **macOS** `camera_macos` already discovers `.externalUnknown`. **Windows**
+  `camera_windows` lists every MF video capture device: **check on the first Windows build**.
+  **Android** (not a target) only sees USB cameras on devices with external-camera support.
+- **Admin "Camera" card (discover / select / restart): planned, not started** (was on hold until
+  the webcam worked on the iPad; it now does).
+
+### Print versions of frames (2026-12-17, user's decision)
+- **Why:** borderless SELPHY prints overscan, so edges were cut and art ran past the
+  perforations. The user now prints through a **different print server** (HTTP API, same
+  `NetworkPrinterService` contract; believed not to scale).
+- **History:** adjustable print margins (app shrank the printer copy, admin card with mm per
+  side, a calibration sheet) were built on 2026-12-12 and **removed entirely** on 2026-12-17
+  (user: "remove it all"). The user designs the margins into a second frame file instead.
+- **Rule:** `Name.png` (screen) + **`Name.print.png`** (print), any image type, same folder,
+  each with **its own JSON** (`Name.print.json`): the windows move, so slots differ.
+  `TemplateCatalog.printSuffix`, `isPrintVersion`, `screenName`.
+  - `loadFrom` never offers a print file as a frame; it becomes `FrameTemplate.printVersion`
+    (`forPrint` = print version or the frame itself). Print versions **always need a JSON**
+    (no filename rule) and must match the frame's sheet size, `photosToSelect` and slot count
+    (window *i* = same photo).
+  - Any problem (orphan, two print versions, mismatch, no JSON) **leaves the frame out too**
+    (thrown without `onSkip`; with it, reported for both files): never print the cut-off art.
+  - `FrameOptions` (hidden/default) are keyed by the screen name.
+  - **Edge bleed removed entirely (2026-12-17, user's decision):** one bleed number can't fit
+    both the screen and the shrunk print version. The admin −/+, `FrameOptions.bleed`,
+    `PackFrame.bleed`, `FrameLayout/FrameTemplate.withBleed` and `withLayout` are gone; packs
+    no longer read `"bleed"` (no special handling for old keys; the user cleans their packs).
+    Photos fill exactly each file's JSON windows; a white edge is fixed in that JSON's slots
+    (as for the OCC frames). The step 26d notes on bleed are history.
+- **Shell:** the print screen still builds and shows the screen sheet. `_printSheet` composes
+  `template.printVersion` (same photos + look) when there is one and passes it to
+  `saveAndPrint(printSheet:)`, which **saves the screen sheet** (`final_composite_*.png`, Drive /
+  QR download) and **prints the print sheet**. `MockPrinterService.pngs` records what was sent.
+- **Admin:** `PackFrame.printOf`; print files are listed indented under their frame ("Print
+  version of X", status "Printed instead of X"), with Find photo windows / Slots only (no
+  on/off or star). `saveSlots` writes `Name.print.json` unchanged.
+- Tests: `templates_test.dart` "print versions" group, `theme_pack_test.dart` "print
+  versions", `print_pipeline_test.dart` (saved = screen, printed = print),
+  `admin_screen_test.dart` (row).
+- **Mock prints saved (2026-12-18, user's request):** the mock never wrote the sheet anywhere,
+  and the saved `final_composite_*.png` is the screen version, so a print version couldn't be
+  checked without a printer. `MockPrinterService(saveInto:)` writes each received sheet as
+  `mock_print_<job minus "final_composite_">.png` (suffix `_2`… if taken) into that folder;
+  `createPrinter(mockFolder:)`, and `main` passes `() => session.current?.folder`. Save
+  failures are only logged. `SessionService.listPhotos` skips `mock_print_*`. Tests:
+  `printer_service_test.dart` "MockPrinterService saving" (3), `session_service_test.dart`
+  listing.
+- **Installed (2026-12-17):** the 7 OCC frames were re-exported as
+  `OCC-Christmas-Strips-0N-<name>.jpg`, each with a `.print.jpg` + `.print.json`
+  (print slot 1 ≈ [82, 123, 475, 326]). `templates_test.dart` "installed frames" checks each
+  has a matching print version.
+- **Not checked on screen yet:** a real print version in a pack, then a real SELPHY print.
+
+### Gestures + auto countdown as admin switches (2026-12-18, user's request)
+- **User's decisions:** both are switches under **Guest options** (like Colour looks), saved in
+  `photobooth_settings.json` (`"gestures"`, `"autoCountdown"`); `GESTURE` / `AUTO_COUNTDOWN`
+  are only the defaults (`SettingsService(defaultGestures:, defaultAutoCountdown:)`).
+  **The model loads when needed:** `main` loads it only if `settings.gesturesEnabled`;
+  switching it on in the admin screen calls `PhotoboothApp(loadGestures:)` →
+  `_ensureGestures` (busy "Loading the hand model…"; failure → error, stays off). Switching off
+  stops using it (not unloaded). Memory: models are ~8.4 MB on disk, est. 20–50 MB loaded
+  (not measured).
+- **The two are independent (user's correction):** the Capture button is always there, so
+  auto countdown off without gestures is valid. `CameraScreen._autoStart` is now
+  `autoStart || (palms == null && !showCaptureButton)` (was forced on without palms); the
+  waiting hint is the palm hint with gestures, else "Tap Capture to take a photo".
+- Shell: `_gestures` (state, loaded later), `_gesturesOn` = `settings?.gesturesEnabled ??
+  true`; START makes `_palms` only when on; `autoStart` = `settings?.autoCountdown ??
+  widget.autoCountdown`. `AdminScreen(gesturesAvailable: camera.supportsFrames,
+  loadGestures:)`: the gestures switch is off + disabled when unavailable.
+- Tests: `settings_service_test.dart` (3), `admin_screen_test.dart` group (4),
+  `app_gestures_test.dart` (gestures off → no frames; both off → Capture hint),
+  `camera_screen_test.dart` (Capture-only waiting; no Capture button → counts down).
+
+### Selection screen titles (2026-12-18, user's request)
+- A **"Choose a template"** title (`SelectionScreen.title`, 40 px, like "Pick your look") on
+  top. The photo hint (`selectionHint`, e.g. "Select the print order of the 4 photos") moved
+  **under the photo grid** (max 900 px wide, scales down only if a wide font wouldn't fit), and
+  the line under the swatches is now **"Select a template here"**
+  (`SelectionScreen.templateHint`). "Preview" grew to 32 px like the hints. Test: "title on
+  top; photo hint under the photos; template hint under the swatches".
+
+### START from the theme (2026-12-18, user's decisions)
+- A pack's **`buttons/start.png` replaces the ribbon** (the drawing carries the word): any size
+  (the trimmed-picture rule; `ThemeArt.sizes` no longer has `start`), loaded by
+  `ThemeLibrary._picture` (shared with `instructions.*`; unreadable → warning + ribbon),
+  shown by `StartButton(image:)` contain-fitted within `StartButton.imageSize` (800×240),
+  same hover/press/disabled; a picture that fails at draw time falls back to the ribbon
+  (`errorBuilder`). `Key('start-image')`.
+- **`"startLabel"` in `theme.json`** (1–24 chars, trimmed; else warning + START) →
+  `ThemeArt.startLabel` (default `ThemeArt.defaultStartLabel` = START): the ribbon's word, and
+  the semantics label of a START picture.
+- **`RibbonButton` renamed `StartButton`** (`lib/widgets/start_button.dart`, test
+  `test/widgets/start_button_test.dart`; user's request, 2026-12-19): it is the whole START
+  button, with the ribbon (`RibbonPainter`, same file) as its default look. **A START image is
+  drawn as-is: theme colours and font don't apply**; pressing only squishes it (only the
+  ribbon darkens).
+- **`TreeStartButton` removed** (`lib/widgets/tree_start_button.dart`, the ribbon across the
+  three-trees art; the user picked "replaces" instead). `RibbonPainter` moved into
+  `start_button.dart`.
+- Tests: `theme_pack_test.dart` (START picture any size / unreadable; startLabel values),
+  `title_screen_test.dart` ("START from the theme": a pack word; a picture replaces the ribbon,
+  stays within 800×240, is tappable, keeps the label for screen readers), `app_palette_test`
+  (ribbon recolours, now on `StartButton`).
 
 ### Pre-existing issue (resolved in step 19)
 - The template `test/widget_test.dart` (a broken counter test) was replaced by an app-shell
@@ -1664,9 +1993,10 @@ Every step ends with this checklist:
 | 21 | `lib/screens/print_screen.dart` | done |
 | 22 | App shell finishing (`lib/app.dart`) — see list below | done (22a–22g) |
 | 23 | Hand-gesture capture (23a–23e done; needs a real-palm check on the Mac and the iPad) | in progress |
-| 24 | Cuter "three trees" UI: OKLCH colours, DynaPuff, hand-drawn START and timer (see below) | in progress (baubles + gingerbread wired in, gift button reverted; on-screen check pending) |
+| 24 | Cuter "three trees" UI: OKLCH colours, DynaPuff, hand-drawn START and timer (see below) | in progress (on-screen check pending) |
 | 25 | Flexible frame templates: JSON sidecars, full-sheet preview, slot finder (see above) | done (OCC frames installed; old frames moved out; on-screen check pending) |
 | 26 | Theme packs + admin screen (see above) | done (needs an on-screen check; Windows `openFolder` not compiled yet) |
+| 27 | Photo looks: colour filters, Look screen, admin switch (see above) | done (27a–d; on-screen check pending) |
 
 
 **Step 22 candidates.** These are open items collected in earlier steps; the user decides which
@@ -1691,7 +2021,7 @@ to do:
 
 # To be resolved
 
-- The photos being printed are slightly outside of the boundaries (something to do with print margin?)
+- The photos being printed are slightly outside of the boundaries: **frames get a `Name.print.png` version with the margins drawn in (2026-12-17)**; check on the real SELPHYs
 - Adding hand gestures to capture (step 23: built for macOS/iPad; real-palm check pending; Windows pending)
 - Improving sharpness of the photo
 - Smoothen the animations/ sounds

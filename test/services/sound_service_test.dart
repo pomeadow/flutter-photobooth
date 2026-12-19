@@ -57,59 +57,55 @@ void main() {
   test('preloads bells and shutter from the copied assets', () async {
     await setUpSounds();
     expect(effects.map((e) => e.asset), [
-      'assets/sounds/multi_sleigh_bells.wav',
-      'assets/sounds/camera_flash_join.wav',
+      'assets/sounds/timer.m4a',
+      'assets/sounds/shutter.m4a',
     ]);
   });
 
   test('capture sequence: bells, then stop bells, then shutter', () async {
     await setUpSounds();
     log.clear();
-    await sounds.playBells();
-    await sounds.stopBells(fade: Duration.zero);
+    await sounds.playTimer();
+    await sounds.stopTimer(fade: Duration.zero);
     await sounds.playShutter();
-    expect(log, [
-      'multi_sleigh_bells.wav:play',
-      'multi_sleigh_bells.wav:stop',
-      'camera_flash_join.wav:play',
-    ]);
+    expect(log, ['timer.m4a:play', 'timer.m4a:stop', 'shutter.m4a:play']);
   });
 
-  testWidgets('stopBells fades volume down before stopping', (tester) async {
+  testWidgets('stopTimer fades volume down before stopping', (tester) async {
     await setUpSounds();
-    await sounds.playBells();
+    await sounds.playTimer();
     log.clear();
 
-    final stopping = sounds.stopBells();
+    final stopping = sounds.stopTimer();
     await tester.pump(const Duration(milliseconds: 125));
     expect(bells().volume, inExclusiveRange(0.2, 0.8), reason: 'mid-fade');
     expect(log, isEmpty, reason: 'not stopped yet');
 
     await tester.pump(const Duration(milliseconds: 200));
     await stopping;
-    expect(log, ['multi_sleigh_bells.wav:stop']);
+    expect(log, ['timer.m4a:stop']);
     expect(bells().volume, 1, reason: 'reset for next play');
   });
 
   testWidgets('playing bells again cancels a fade in progress', (tester) async {
     await setUpSounds();
-    await sounds.playBells();
+    await sounds.playTimer();
     log.clear();
 
-    final stopping = sounds.stopBells();
+    final stopping = sounds.stopTimer();
     await tester.pump(const Duration(milliseconds: 100));
-    await sounds.playBells();
+    await sounds.playTimer();
     await tester.pump(const Duration(milliseconds: 300));
     await stopping;
 
-    expect(log, ['multi_sleigh_bells.wav:play'], reason: 'never stopped');
+    expect(log, ['timer.m4a:play'], reason: 'never stopped');
     expect(bells().volume, 1);
   });
 
   test('audio failures are swallowed, never thrown', () async {
     await setUpSounds(failOn: {'play', 'stop'});
-    await expectLater(sounds.playBells(), completes);
-    await expectLater(sounds.stopBells(fade: Duration.zero), completes);
+    await expectLater(sounds.playTimer(), completes);
+    await expectLater(sounds.stopTimer(fade: Duration.zero), completes);
     await expectLater(sounds.playShutter(), completes);
   });
 
@@ -125,9 +121,9 @@ void main() {
       await sounds.load();
       log.clear();
 
-      await sounds.playBells(); // bells failed to load → no-op
+      await sounds.playTimer(); // bells failed to load → no-op
       await sounds.playShutter();
-      expect(log, ['camera_flash_join.wav:play']);
+      expect(log, ['shutter.m4a:play']);
     },
   );
 
@@ -135,10 +131,7 @@ void main() {
     await setUpSounds();
     log.clear();
     await sounds.dispose();
-    expect(log, [
-      'multi_sleigh_bells.wav:dispose',
-      'camera_flash_join.wav:dispose',
-    ]);
+    expect(log, ['timer.m4a:dispose', 'shutter.m4a:dispose']);
     await expectLater(sounds.playShutter(), completes);
   });
 
@@ -152,22 +145,19 @@ void main() {
         return e;
       },
     );
-    await sounds.load(bells: '/pack/sounds/bells.wav', shutter: '/pack/s.wav');
+    await sounds.load(timer: '/pack/sounds/timer.wav', shutter: '/pack/s.wav');
     expect(effects.map((e) => e.asset), [
-      '/pack/sounds/bells.wav',
-      'assets/sounds/multi_sleigh_bells.wav',
+      '/pack/sounds/timer.wav',
+      'assets/sounds/timer.m4a',
       '/pack/s.wav',
-      'assets/sounds/camera_flash_join.wav',
+      'assets/sounds/shutter.m4a',
     ]);
-    expect(log, contains('bells.wav:dispose'));
+    expect(log, contains('timer.wav:dispose'));
 
     // Loading again (theme switch) disposes the old sounds first.
     log.clear();
     await sounds.load();
-    expect(log.take(2), [
-      'multi_sleigh_bells.wav:dispose',
-      'camera_flash_join.wav:dispose',
-    ]);
+    expect(log.take(2), ['timer.m4a:dispose', 'shutter.m4a:dispose']);
   });
 }
 

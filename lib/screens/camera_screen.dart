@@ -19,8 +19,8 @@ import '../widgets/tree_timer.dart';
 ///
 /// Port of py-photobooth `ui/camera_screen.py`:
 /// - first countdown [firstCountdown] (10 s), then [nextCountdown] (5 s)
-/// - sleigh bells at [bellsAt] (4) seconds left
-/// - at zero: capture, flash, stop bells, shutter, save; after the last photo
+/// - the timer sound at [timerSoundAt] (3) seconds left
+/// - at zero: capture, flash, stop the timer sound, shutter, save; after the last photo
 ///   → [onDone]
 ///
 /// Fixes over Python:
@@ -31,9 +31,12 @@ import '../widgets/tree_timer.dart';
 /// - no blocking event loop — async delays only.
 ///
 /// Hand gestures (step 23, new): with [palms], an open palm held ~1 s cuts
-/// the countdown short to [gestureCountdown] (3 s). With [autoStart] false,
-/// the screen waits for a palm before each photo instead of counting down by
-/// itself. A gold ring fills while the palm is held.
+/// the countdown short to [gestureCountdown]. A gold ring fills while
+/// the palm is held.
+///
+/// With [autoStart] false (the admin's "Auto countdown" off), nothing counts
+/// down by itself: the guest starts each photo with a palm, or with the
+/// Capture button.
 ///
 /// A new [CameraScreen] is built for each visit, so `initState`/`dispose` are
 /// Python's `on_enter`/`on_exit`.
@@ -47,12 +50,12 @@ class CameraScreen extends StatefulWidget {
     required this.onDone,
     this.photosToTake = 4,
     this.firstCountdown = 10,
-    this.nextCountdown = 5,
-    this.bellsAt = 4,
+    this.nextCountdown = 10,
+    this.timerSoundAt = 3,
     this.showCaptureButton = true,
     this.palms,
     this.autoStart = true,
-    this.gestureCountdown = 3,
+    this.gestureCountdown = 2,
   });
 
   final CameraService camera;
@@ -69,7 +72,7 @@ class CameraScreen extends StatefulWidget {
   final int photosToTake;
   final int firstCountdown;
   final int nextCountdown;
-  final int bellsAt;
+  final int timerSoundAt;
 
   /// Python showed a "Capture" button to shoot without waiting.
   final bool showCaptureButton;
@@ -79,9 +82,10 @@ class CameraScreen extends StatefulWidget {
   /// camera's frame stream.
   final PalmWatch? palms;
 
-  /// Count down by itself (10 s, then 5 s). When false, wait for a palm
-  /// before each photo. Ignored (always true) without [palms], so the booth
-  /// can always take photos.
+  /// Count down by itself. When false, wait for a palm or the Capture
+  /// button before each photo. Treated as true when there is neither (no
+  /// [palms] and no [showCaptureButton]), so the booth can always take
+  /// photos.
   final bool autoStart;
 
   /// The countdown a palm starts or cuts down to.
@@ -94,7 +98,9 @@ class CameraScreen extends StatefulWidget {
 class _CameraScreenState extends State<CameraScreen> {
   late final CountdownController _countdown = CountdownController(
     onTick: (remaining) {
-      if (remaining == widget.bellsAt) unawaited(widget.sounds.playBells());
+      if (remaining == widget.timerSoundAt) {
+        unawaited(widget.sounds.playTimer());
+      }
     },
     onFinished: _capture,
   );
@@ -110,11 +116,15 @@ class _CameraScreenState extends State<CameraScreen> {
 
   CameraService get _camera => widget.camera;
 
-  bool get _autoStart => widget.autoStart || widget.palms == null;
+  bool get _autoStart =>
+      widget.autoStart || (widget.palms == null && !widget.showCaptureButton);
 
-  /// Waiting for a palm to start the next countdown.
-  bool get _waitingForPalm =>
+  /// Waiting for the guest (a palm or Capture) to start the next photo.
+  bool get _waiting =>
       !_autoStart && !_done && !_capturing && !_countdown.isRunning;
+
+  /// What to do to take the next photo, while [_waiting].
+  String get _hint => widget.palms != null ? _palmHint : _captureHint;
 
   @override
   void initState() {
@@ -131,7 +141,7 @@ class _CameraScreenState extends State<CameraScreen> {
     _camera.status.removeListener(_onCameraStatus);
     _countdown.dispose();
     _flash.dispose();
-    unawaited(widget.sounds.stopBells(fade: Duration.zero));
+    unawaited(widget.sounds.stopTimer(fade: Duration.zero));
     super.dispose();
   }
 
@@ -144,7 +154,7 @@ class _CameraScreenState extends State<CameraScreen> {
       }
     } else if (status is CameraError) {
       _countdown.stop();
-      unawaited(widget.sounds.stopBells(fade: Duration.zero));
+      unawaited(widget.sounds.stopTimer(fade: Duration.zero));
     }
     setState(() {});
   }
@@ -176,20 +186,20 @@ class _CameraScreenState extends State<CameraScreen> {
   }
 
   /// Starts the [CameraScreen.gestureCountdown], or cuts the running one down
-  /// to it. The bells play at [CameraScreen.bellsAt] seconds left, which a
+  /// to it. The timer sound plays at [CameraScreen.timerSoundAt] seconds left, which a
   /// short countdown never reaches, so start them here unless they already
   /// play.
   void _palmShortcut() {
     final remaining = _countdown.remaining;
-    final bellsPlaying =
+    final timerPlaying =
         _countdown.isRunning &&
         remaining != null &&
-        remaining <= widget.bellsAt;
+        remaining <= widget.timerSoundAt;
     setState(() {
       _notice = null;
       _countdown.start(widget.gestureCountdown);
     });
-    if (!bellsPlaying) unawaited(widget.sounds.playBells());
+    if (!timerPlaying) unawaited(widget.sounds.playTimer());
   }
 
   /// Manual Capture button: shoot now, cancelling the countdown.
@@ -215,7 +225,7 @@ class _CameraScreenState extends State<CameraScreen> {
       }
 
       unawaited(_flash.flash());
-      unawaited(widget.sounds.stopBells());
+      unawaited(widget.sounds.stopTimer());
       unawaited(widget.sounds.playShutter());
 
       try {
@@ -248,7 +258,7 @@ class _CameraScreenState extends State<CameraScreen> {
 
   void _retry(String message) {
     if (!mounted) return;
-    unawaited(widget.sounds.stopBells(fade: Duration.zero));
+    unawaited(widget.sounds.stopTimer(fade: Duration.zero));
     setState(() => _notice = message);
     // Without auto-start, the guest retries with a palm.
     if (_autoStart && _camera.isReady) _countdown.start(widget.nextCountdown);
@@ -293,7 +303,7 @@ class _CameraScreenState extends State<CameraScreen> {
           child: Center(
             // Taller than the 160 px bar, like the timer tree.
             child: OverflowBox(
-              maxHeight: BadgeLabel.houseSize.height,
+              maxHeight: BadgeLabel.counterArtSize.height,
               child: BadgeLabel.counter(
                 taken: _taken,
                 total: widget.photosToTake,
@@ -404,12 +414,13 @@ class _CameraScreenState extends State<CameraScreen> {
     CameraError(:final message) =>
       'Camera problem — please ask for help\n($message)',
     CameraReady() =>
-      _notice != null && _waitingForPalm
-          ? '$_notice\n$_palmHint'
-          : _notice ?? (_waitingForPalm ? _palmHint : null),
+      _notice != null && _waiting
+          ? '$_notice\n$_hint'
+          : _notice ?? (_waiting ? _hint : null),
   };
 
   static const _palmHint = 'Hold up an open hand ✋ to take a photo';
+  static const _captureHint = 'Tap Capture to take a photo';
 }
 
 /// A hand in a red circle with a gold ring that fills as the palm is held.

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter_photobooth/config/photo_filters.dart';
 import 'package:flutter_photobooth/config/templates.dart';
 import 'package:flutter_photobooth/screens/selection_screen.dart';
 import 'package:flutter_photobooth/widgets/selectable_image.dart';
@@ -40,9 +41,13 @@ void main() {
   late int startOvers;
   Completer<void>? gate;
 
+  List<Selection?>? backs;
+
   Future<void> pumpScreen(
     WidgetTester tester, {
     TemplateCatalog? frames,
+    bool withBack = false,
+    PhotoFilter look = PhotoFilter.original,
   }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
@@ -51,6 +56,7 @@ void main() {
     nexts = [];
     startOvers = 0;
     gate = null;
+    backs = [];
 
     await tester.pumpWidget(
       MaterialApp(
@@ -65,6 +71,8 @@ void main() {
           },
           onNext: nexts.add,
           onStartOver: () => startOvers++,
+          onBack: withBack ? backs!.add : null,
+          look: look,
         ),
       ),
     );
@@ -83,6 +91,33 @@ void main() {
         find.ancestor(of: find.text('Next'), matching: find.byType(TextButton)),
       )
       .enabled;
+
+  testWidgets('title on top; photo hint under the photos; template hint '
+      'under the swatches', (tester) async {
+    await pumpScreen(tester);
+    final title = tester.getRect(find.text(SelectionScreen.title));
+    final hint = tester.getRect(find.text('Select 2 or all 4 photos'));
+    final templates = tester.getRect(find.text(SelectionScreen.templateHint));
+    final photos = find.byType(SelectableImage);
+    final lowestPhoto = [
+      for (final e in photos.evaluate())
+        tester.getRect(find.byWidget(e.widget)),
+    ].map((r) => r.bottom).reduce((a, b) => a > b ? a : b);
+    final swatch = tester.getRect(find.byType(FrameSwatch).first);
+
+    expect(title.bottom, lessThan(tester.getRect(find.text('Preview')).top));
+    expect(hint.top, greaterThan(lowestPhoto), reason: 'under the photos');
+    expect(templates.top, greaterThan(swatch.bottom), reason: 'under them');
+    // "Preview" matches the hints; only the title is bigger.
+    double size(String text) =>
+        tester.widget<Text>(find.text(text)).style!.fontSize!;
+    expect(size('Preview'), size(SelectionScreen.templateHint));
+    expect(
+      size('Select 2 or all 4 photos'),
+      size(SelectionScreen.templateHint),
+    );
+    expect(size(SelectionScreen.title), greaterThan(size('Preview')));
+  });
 
   testWidgets('shows all photos; Next disabled until a valid selection', (
     tester,
@@ -165,6 +200,44 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(nextEnabled(tester), isTrue);
+  });
+
+  testWidgets('the photo tiles show the guest\'s look', (tester) async {
+    int filtered() => tester
+        .widgetList(
+          find.descendant(
+            of: find.byType(SelectableImage),
+            matching: find.byType(ColorFiltered),
+          ),
+        )
+        .length;
+    await pumpScreen(tester);
+    expect(filtered(), 0);
+    await pumpScreen(tester, look: PhotoFilter.film);
+    expect(filtered(), photos.length);
+    expect(find.byKey(const Key('film-grain')), findsNWidgets(photos.length));
+  });
+
+  testWidgets('no Back button unless onBack is given', (tester) async {
+    await pumpScreen(tester);
+    expect(find.text('Back'), findsNothing);
+  });
+
+  testWidgets('Back reports the current picks (null while invalid)', (
+    tester,
+  ) async {
+    await pumpScreen(tester, withBack: true);
+    expect(tester.takeException(), isNull, reason: 'buttons fit');
+    await tester.tap(find.text('Back'));
+    await tap(tester, 'p2.jpg');
+    await tap(tester, 'p4.jpg');
+    await tester.tap(find.text('Back'));
+    expect(backs, hasLength(2));
+    expect(backs!.first, isNull);
+    expect(backs!.last!.photos, ['p2.jpg', 'p4.jpg']);
+    expect(backs!.last!.template.asset, endsWith('horizontal_01.png'));
+    expect(nexts, isEmpty);
+    expect(startOvers, 0);
   });
 
   testWidgets('initialSelection restores picks and frame (Back from print)', (

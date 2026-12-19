@@ -50,7 +50,7 @@ void main() {
         expect(theme.palette, AppPalette.christmas);
         expect(theme.art, ThemeArt.builtIn);
         expect(theme.catalog.templates.length, 2);
-        expect(theme.bellsSound, SoundService.bellsAsset);
+        expect(theme.timerSound, SoundService.timerAsset);
         expect(theme.shutterSound, SoundService.shutterAsset);
         expect(theme.warnings, isEmpty);
       }
@@ -100,20 +100,19 @@ void main() {
       expect(theme.palette, AppPalette.christmas);
       expect(theme.art, ThemeArt.builtIn);
       expect(theme.catalog.templates.length, 2, reason: 'built-in frames');
-      expect(theme.bellsSound, SoundService.bellsAsset);
+      expect(theme.timerSound, SoundService.timerAsset);
       expect(theme.warnings, isEmpty);
     });
   });
 
   group('colours', () {
-    test('all four from theme.json; shades derived from red', () async {
+    test('all three from theme.json; shades derived from red', () async {
       pack('blue', {
         'theme.json': jsonEncode({
           'name': 'Blue',
           'colours': {
             'red': '#1E3A8A',
             'gold': 'c0c0c0',
-            'pine': '#004400',
             'background': '#EEF2FF',
           },
         }),
@@ -122,7 +121,6 @@ void main() {
       expect(theme.name, 'Blue');
       expect(theme.palette.red, const Color(0xFF1E3A8A));
       expect(theme.palette.gold, const Color(0xFFC0C0C0));
-      expect(theme.palette.pine, const Color(0xFF004400));
       expect(theme.palette.background, const Color(0xFFEEF2FF));
       expect(
         theme.palette.redHover,
@@ -134,16 +132,16 @@ void main() {
     test('"colors" spelling; missing and bad ones stay built-in', () async {
       pack('partial', {
         'theme.json': jsonEncode({
-          'colors': {'gold': '#FFFFFF', 'pine': 'green'},
+          'colors': {'gold': '#FFFFFF', 'background': 'green'},
         }),
       });
       final theme = await library.load('partial');
       const base = AppPalette.christmas;
       expect(theme.palette.gold, const Color(0xFFFFFFFF));
-      expect(theme.palette.pine, base.pine);
+      expect(theme.palette.background, base.background);
       expect(theme.palette.red, base.red);
       expect(theme.palette.redHover, base.redHover, reason: 'red unchanged');
-      expect(theme.warnings.single, contains('"pine"'));
+      expect(theme.warnings.single, contains('"background"'));
     });
 
     test('broken theme.json → warning, built-in colours', () async {
@@ -177,7 +175,7 @@ void main() {
         p.join(dir.path, 'buttons', 'stepper.png'),
       );
       expect(art.timer, ThemeArt.builtIn.timer);
-      expect(art.counter, ThemeArt.builtIn.counter);
+      expect(art.counter, isNull, reason: 'unreadable → built-in = no art');
       expect(art.start, ThemeArt.builtIn.start, reason: 'not in the pack');
       expect(theme.warnings, hasLength(2));
       expect(
@@ -185,6 +183,47 @@ void main() {
         contains(contains('timer.png is 400×600 but must be 474×720')),
       );
       expect(theme.warnings, contains(contains('counter.png could not be')));
+    });
+
+    test(
+      'START picture: any size replaces the ribbon; unreadable → none',
+      () async {
+        final dir = pack('start', {
+          'buttons/start.png': frameImage(900, 300), // any size
+        });
+        final theme = await library.load('start');
+        expect(
+          (theme.art.start as FileImage).file.path,
+          p.join(dir.path, 'buttons', 'start.png'),
+        );
+        expect(theme.warnings, isEmpty);
+
+        pack('badstart', {'buttons/start.png': 'not an image'});
+        final bad = await library.load('badstart');
+        expect(bad.art.start, isNull, reason: 'the ribbon');
+        expect(bad.warnings.single, contains('buttons/start.png could not'));
+      },
+    );
+
+    test('startLabel: the ribbon word; bad values → START + warning', () async {
+      pack('label', {
+        'theme.json': jsonEncode({'startLabel': '  Tap to begin '}),
+      });
+      expect((await library.load('label')).art.startLabel, 'Tap to begin');
+
+      for (final (id, value) in [
+        ('label2', 42),
+        ('label3', '   '),
+        ('label4', 'x' * 25),
+      ]) {
+        pack(id, {
+          'theme.json': jsonEncode({'startLabel': value}),
+        });
+        final theme = await library.load(id);
+        expect(theme.art.startLabel, 'START', reason: '$value');
+        expect(theme.warnings.single, contains('"startLabel"'));
+      }
+      expect((await library.load(null)).art.startLabel, 'START');
     });
 
     test('backgrounds keep their aspect ratio; jpg allowed', () async {
@@ -205,6 +244,32 @@ void main() {
       );
       expect(variants.first.image, isA<FileImage>());
     });
+
+    test(
+      'instructions: any size from the pack; unreadable falls back',
+      () async {
+        final dir = pack('howto', {
+          'instructions.jpg': frameImage(300, 200, jpg: true),
+        });
+        final theme = await library.load('howto');
+        expect(
+          (theme.art.instructions as FileImage).file.path,
+          p.join(dir.path, 'instructions.jpg'),
+        );
+        expect(theme.warnings, isEmpty);
+
+        pack('badhowto', {'instructions.png': 'nope'});
+        final bad = await library.load('badhowto');
+        expect(bad.art.instructions, ThemeArt.builtIn.instructions);
+        expect(bad.warnings.single, contains('instructions.png'));
+
+        expect(
+          (await library.load('art')).art.instructions,
+          ThemeArt.builtIn.instructions,
+          reason: 'none in the pack',
+        );
+      },
+    );
 
     test('an unreadable background falls back', () async {
       pack('badbg', {'background.png': 'nope'});
@@ -286,11 +351,11 @@ void main() {
   group('sounds', () {
     test('pack sound files, by any supported extension', () async {
       final dir = pack('sounds', {
-        'sounds/bells.mp3': [1, 2, 3],
+        'sounds/timer.mp3': [1, 2, 3],
         'sounds/shutter.wav': [1, 2, 3],
       });
       final theme = await library.load('sounds');
-      expect(theme.bellsSound, p.join(dir.path, 'sounds', 'bells.mp3'));
+      expect(theme.timerSound, p.join(dir.path, 'sounds', 'timer.mp3'));
       expect(theme.shutterSound, p.join(dir.path, 'sounds', 'shutter.wav'));
     });
   });
@@ -373,27 +438,23 @@ void main() {
       'frames/c.json': sidecar(),
     };
 
-    test('hidden, default first, bleed applied on load', () async {
+    test('hidden, default first on load; slots as in the JSON', () async {
       pack('opts', {
         ...threeFrames(),
         'theme.json': jsonEncode({
           'frames': {
             'hidden': ['b'],
             'default': 'c',
-            'bleed': {'a': 3},
           },
         }),
       });
       final theme = await library.load('opts');
       final names = theme.catalog.templates.map((t) => t.name);
       expect(names, ['c', 'a']);
-      final a = theme.catalog.templates.last;
-      // sidecar slot 1 is (40, 80, 500, 330).
-      expect(a.slots.first, const PhotoSlot(37, 77, 506, 336));
-      expect(
-        theme.catalog.templates.first.slots.first,
-        const PhotoSlot(40, 80, 500, 330),
-      );
+      for (final t in theme.catalog.templates) {
+        // sidecar slot 1 is (40, 80, 500, 330).
+        expect(t.slots.first, const PhotoSlot(40, 80, 500, 330));
+      }
       expect(theme.warnings, isEmpty);
     });
 
@@ -415,9 +476,7 @@ void main() {
       pack('badopts', {
         ...threeFrames(),
         'theme.json': jsonEncode({
-          'frames': {
-            'bleed': {'a': -2},
-          },
+          'frames': {'hidden': 'a'},
         }),
       });
       final theme = await library.load('badopts');
@@ -428,18 +487,13 @@ void main() {
     test('withFrame / toJson / parse round trip', () {
       final o = FrameOptions.none
           .withFrame('b', on: false)
-          .withFrame('c', isDefault: true)
-          .withFrame('a', bleed: 4);
+          .withFrame('c', isDefault: true);
       expect(o.toJson(), {
         'hidden': ['b'],
         'default': 'c',
-        'bleed': {'a': 4},
       });
       expect(FrameOptions.parse(o.toJson(), []), o);
-      final back = o
-          .withFrame('b', on: true)
-          .withFrame('c', isDefault: false)
-          .withFrame('a', bleed: 0);
+      final back = o.withFrame('b', on: true).withFrame('c', isDefault: false);
       expect(back.isEmpty, isTrue);
       expect(back.toJson(), isEmpty);
     });
@@ -513,7 +567,6 @@ void main() {
         'theme.json': jsonEncode({
           'frames': {
             'hidden': ['a'],
-            'bleed': {'a': 2},
           },
         }),
       });
@@ -524,12 +577,7 @@ void main() {
       expect(a.template, isNotNull);
       expect(a.on, isFalse);
       expect(a.offered, isFalse);
-      expect(a.bleed, 2);
-      expect(
-        a.template!.slots.first,
-        const PhotoSlot(40, 80, 500, 330),
-        reason: 'as in its JSON, before bleed',
-      );
+      expect(a.template!.slots.first, const PhotoSlot(40, 80, 500, 330));
 
       expect(b.template, isNull);
       expect(b.hasJson, isFalse);
@@ -564,17 +612,73 @@ void main() {
     });
   });
 
+  group('print versions', () {
+    const printSlots = [
+      [60, 100, 480, 310],
+      [60, 460, 480, 310],
+      [60, 820, 480, 310],
+      [60, 1180, 480, 310],
+      [660, 100, 480, 310],
+      [660, 460, 480, 310],
+      [660, 820, 480, 310],
+      [660, 1180, 480, 310],
+    ];
+
+    Map<String, Object> files() => {
+      'frames/a.png': frameImage(1200, 1800),
+      'frames/a.json': sidecar(),
+      'frames/a.print.png': frameImage(1200, 1800),
+      'frames/a.print.json': sidecar(slots: printSlots),
+      'frames/b.png': frameImage(1200, 1800),
+      'frames/b.json': sidecar(),
+      'frames/b.print.png': frameImage(1200, 1800),
+    };
+
+    test(
+      'loaded with the frame; options by the frame name; slots as in the JSONs',
+      () async {
+        pack('pv', {
+          ...files(),
+          'theme.json': jsonEncode({
+            'frames': {'default': 'a'},
+          }),
+        });
+        final theme = await library.load('pv');
+        // b's print version has no JSON yet: b is left out, with a warning.
+        final a = theme.catalog.templates.single;
+        expect(a.name, 'a');
+        expect(a.slots.first, const PhotoSlot(40, 80, 500, 330));
+        expect(a.forPrint.slots.first, const PhotoSlot(60, 100, 480, 310));
+        expect(theme.warnings.join(), contains('b.print'));
+      },
+    );
+
+    test('admin list: each print version under its frame', () async {
+      pack('pvlist', files());
+      final frames = await library.frames('pvlist');
+      expect(frames.map((f) => f.name), ['a', 'a.print', 'b', 'b.print']);
+      final [a, aPrint, b, bPrint] = frames;
+      expect(a.printOf, isNull);
+      expect(a.offered, isTrue);
+      expect(aPrint.printOf, 'a');
+      expect(aPrint.template, isNotNull);
+      expect(aPrint.offered, isFalse, reason: 'never a frame on its own');
+      expect(b.template, isNull, reason: 'its print version is not ready');
+      expect(b.problem, contains('b.print'));
+      expect(bPrint.printOf, 'b');
+      expect(bPrint.hasJson, isFalse);
+    });
+  });
+
   group('createFromBuiltIn', () {
     test('copies the built-in look into a new, uniquely named pack', () async {
       final bundle = FakeBundle({
         ...legacyFrameBundle().files,
         for (final v in ThemeArt.builtIn.titleBackground.variants)
           v.asset!: frameImage(16, 9),
-        ThemeArt.startAsset: frameImage(1600, 796),
         ThemeArt.timerAsset: frameImage(474, 720),
-        ThemeArt.counterAsset: frameImage(1089, 839),
-        ThemeArt.stepperAsset: frameImage(252, 300),
-        SoundService.bellsAsset: [1],
+        ThemeArt.instructionsAsset: frameImage(30, 20),
+        SoundService.timerAsset: [1],
         SoundService.shutterAsset: [2],
       });
       final lib = ThemeLibrary(root, bundle: bundle);
@@ -599,12 +703,10 @@ void main() {
         'frames/photo_frame_vertical_01.png',
         'frames/photo_frame_horizontal_01.json',
         'frames/photo_frame_vertical_01.json',
-        'buttons/start.png',
         'buttons/timer.png',
-        'buttons/counter.png',
-        'buttons/stepper.png',
-        'sounds/bells.wav',
-        'sounds/shutter.wav',
+        'instructions.png',
+        'sounds/timer.m4a',
+        'sounds/shutter.m4a',
       });
 
       // The copy loads cleanly: same frames and layouts as built-in.
@@ -615,11 +717,11 @@ void main() {
         AppPalette.fromBase(
           red: AppPalette.christmas.red,
           gold: AppPalette.christmas.gold,
-          pine: AppPalette.christmas.pine,
           background: AppPalette.christmas.background,
         ),
       );
-      expect(theme.art.start, isA<FileImage>());
+      expect(theme.art.start, isNull, reason: 'no START art built in');
+      expect(theme.art.instructions, isA<FileImage>());
       expect(theme.warnings, isEmpty);
       final layouts = theme.catalog.templates.map((t) => t.layout).toList();
       expect(layouts.map((l) => l.slots), [

@@ -84,9 +84,10 @@ class StepSelector extends StatelessWidget {
   }
 }
 
-/// The user's hand-drawn bauble (`assets/ui/buttons/bauble.png`) with a
-/// white − or + on the ball. Hover grows it a little, pressing shrinks it;
-/// disabled = 40 %.
+/// A − or + button: the theme's stepper art (`ThemeArt.stepper`) with a
+/// white symbol on it, or, without art (the built-in
+/// look), Python's plain 80×80 red button (radius 10). Hover grows it a
+/// little, pressing shrinks it; disabled = 40 %.
 class _StepButton extends StatelessWidget {
   const _StepButton({
     required this.symbol,
@@ -94,65 +95,85 @@ class _StepButton extends StatelessWidget {
     required this.onPressed,
   });
 
-  /// bauble.png is 252×300; the ball (below the cap) is centred 58 % down.
-  static const size = Size(84, 100);
-  static const ballCentre = Alignment(0, 0.16);
+  /// With art: a pack's `stepper.png` is 252×300, and the symbol sits
+  /// centred 58 % down ([symbolCentre]), below a hook or cap at the top.
+  static const artSize = Size(84, 100);
+  static const symbolCentre = Alignment(0, 0.16);
+
+  /// Without art (Python's `range_selector.py`).
+  static const plainSize = Size(80, 80);
 
   final String symbol;
   final String semanticLabel;
   final VoidCallback? onPressed;
 
-  static final ButtonStyle _style = ButtonStyle(
-    fixedSize: const WidgetStatePropertyAll(size),
-    minimumSize: const WidgetStatePropertyAll(size),
-    padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-    alignment: ballCentre,
-    backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
-    foregroundColor: WidgetStateProperty.resolveWith(
-      (states) => states.contains(WidgetState.disabled)
-          ? Colors.white.withValues(alpha: 0.6)
-          : Colors.white,
-    ),
-    textStyle: WidgetStatePropertyAll(AppText.stepperButton),
-    overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-    splashFactory: NoSplash.splashFactory,
-    backgroundBuilder: (context, states, child) {
-      final disabled = states.contains(WidgetState.disabled);
-      final scale = disabled
-          ? 1.0
-          : states.contains(WidgetState.pressed)
-          ? 0.92
-          : states.contains(WidgetState.hovered)
-          ? 1.06
-          : 1.0;
-      return AnimatedScale(
-        scale: scale,
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOutBack,
-        child: Stack(
-          fit: StackFit.passthrough,
-          children: [
-            Positioned.fill(
-              child: Opacity(
-                opacity: disabled ? 0.4 : 1,
-                child: Image(
-                  image: ThemeArt.of(context).stepper,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: AppPalette.of(context).red,
-                      shape: BoxShape.circle,
-                    ),
+  static ButtonStyle _style(ImageProvider? art, AppPalette palette) {
+    final size = art == null ? plainSize : artSize;
+    return ButtonStyle(
+      fixedSize: WidgetStatePropertyAll(size),
+      minimumSize: WidgetStatePropertyAll(size),
+      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+      alignment: art == null ? Alignment.center : symbolCentre,
+      backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
+      foregroundColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.disabled)
+            ? Colors.white.withValues(alpha: 0.6)
+            : Colors.white,
+      ),
+      textStyle: WidgetStatePropertyAll(palette.text.stepperButton),
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      splashFactory: NoSplash.splashFactory,
+      backgroundBuilder: (context, states, child) {
+        final disabled = states.contains(WidgetState.disabled);
+        final pressed = states.contains(WidgetState.pressed);
+        final hovered = states.contains(WidgetState.hovered);
+        final scale = disabled
+            ? 1.0
+            : pressed
+            ? 0.92
+            : hovered
+            ? 1.06
+            : 1.0;
+        final Widget face = art == null
+            ? DecoratedBox(
+                decoration: BoxDecoration(
+                  color: disabled
+                      ? AppColors.disabledFill
+                      : pressed
+                      ? palette.redPressed
+                      : hovered
+                      ? palette.redHover
+                      : palette.red,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              )
+            : Image(
+                image: art,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: palette.red,
+                    shape: BoxShape.circle,
                   ),
                 ),
+              );
+        return AnimatedScale(
+          scale: scale,
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOutBack,
+          child: Stack(
+            fit: StackFit.passthrough,
+            children: [
+              Positioned.fill(
+                child: Opacity(opacity: disabled ? 0.4 : 1, child: face),
               ),
-            ),
-            ?child,
-          ],
-        ),
-      );
-    },
-  );
+              ?child,
+            ],
+          ),
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -162,36 +183,51 @@ class _StepButton extends StatelessWidget {
       excludeSemantics: true,
       child: TextButton(
         onPressed: onPressed,
-        style: _style.copyWith(
-          textStyle: WidgetStatePropertyAll(
-            AppPalette.of(context).text.stepperButton,
-          ),
-        ),
+        style: _style(ThemeArt.of(context).stepper, AppPalette.of(context)),
         child: Text(symbol),
       ),
     );
   }
 }
 
-/// The count on the user's hand-drawn gingerbread house
-/// (`assets/ui/buttons/gingerbread.png`), written across the brown wall.
+/// The count: written across the theme's counter art (`ThemeArt.counter`);
+/// without art (the built-in
+/// look), Python's 120×80 box (light fill, 2 px red border, gold 36 px).
 class _ValueBox extends StatelessWidget {
   const _ValueBox({required this.value});
 
-  /// gingerbread.png is 1089×839.
-  static const size = Size(169, 130);
+  /// With art: a pack's `counter.png` is 1089×839.
+  static const artSize = Size(169, 130);
+  static const plainSize = Size(120, 80);
 
   final int value;
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final art = ThemeArt.of(context).counter;
+    if (art == null) {
+      return Container(
+        width: plainSize.width,
+        height: plainSize.height,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: const Color(0xFFF5F5F5),
+          border: Border.all(color: palette.red, width: 2),
+        ),
+        child: FittedBox(
+          child: Text('$value', style: palette.text.stepperValue),
+        ),
+      );
+    }
+    const size = artSize;
     return SizedBox.fromSize(
       size: size,
       child: Stack(
         children: [
           Positioned.fill(
             child: Image(
-              image: ThemeArt.of(context).counter,
+              image: art,
               fit: BoxFit.contain,
               errorBuilder: (_, _, _) => const DecoratedBox(
                 decoration: BoxDecoration(color: AppColors.disabledFill),
@@ -206,10 +242,7 @@ class _ValueBox extends StatelessWidget {
             bottom: size.height * 0.26,
             child: Center(
               child: FittedBox(
-                child: Text(
-                  '$value',
-                  style: AppPalette.of(context).text.onGingerbread(48),
-                ),
+                child: Text('$value', style: palette.text.onArt(48)),
               ),
             ),
           ),

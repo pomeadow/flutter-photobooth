@@ -35,11 +35,13 @@ class PrintResult {
 /// all connected printers. This app only sends it the sheet and a copy count.
 abstract class PrinterService {
   /// Sends [sheetPng] (a 300-DPI composite, as composed — not rotated) for
-  /// [prints] copies of the whole sheet. Throws [PrinterException] on failure.
+  /// [prints] copies of the whole sheet, with the guest's [name] (typed on
+  /// the print screen). Throws [PrinterException] on failure.
   Future<PrintResult> printSheet(
     Uint8List sheetPng, {
     required int prints,
     String jobName = 'Photobooth',
+    String? name,
   });
 
   /// Width and height from a PNG header, without decoding.
@@ -56,23 +58,66 @@ abstract class PrinterService {
 
 /// Logs instead of printing — Python's `MockPrinter`. The default until a
 /// print server is configured. [jobs] records every call.
+///
+/// With [saveInto], each sheet it receives is also written as
+/// `mock_print_<time>.png` into that folder (the shell passes the current
+/// session's), so you can see exactly what a real printer would get — e.g.
+/// a frame's print version, which isn't saved anywhere else. A failed save
+/// is only logged: the mock never fails a print.
 class MockPrinterService implements PrinterService {
+  MockPrinterService({this.saveInto});
+
+  /// Where to save each received sheet; null (or returning null) = don't.
+  final Directory? Function()? saveInto;
+
+  /// File-name prefix of saved sheets; `SessionService.listPhotos` skips it.
+  static const filePrefix = 'mock_print_';
+
   final List<PrintResult> jobs = [];
+
+  /// The guest name sent with each job in [jobs].
+  final List<String?> names = [];
+
+  /// The PNG sent with each job in [jobs].
+  final List<Uint8List> pngs = [];
 
   @override
   Future<PrintResult> printSheet(
     Uint8List sheetPng, {
     required int prints,
     String jobName = 'Photobooth',
+    String? name,
   }) async {
     final size = PrinterService.pngSize(sheetPng);
     final result = PrintResult(copies: prints);
     jobs.add(result);
+    names.add(name);
+    pngs.add(sheetPng);
+    final saved = await _save(sheetPng, jobName);
     debugPrint(
       'MOCK PRINT "$jobName": ${size.width}×${size.height}, '
-      '$prints sheet(s)',
+      '$prints sheet(s)${name == null ? '' : ', name "$name"'}'
+      '${saved == null ? '' : ' → ${saved.path}'}',
     );
     return result;
+  }
+
+  /// `mock_print_<job without "final_composite_">.png` in [saveInto], never
+  /// overwriting; null if not saved.
+  Future<File?> _save(Uint8List png, String jobName) async {
+    final folder = saveInto?.call();
+    if (folder == null) return null;
+    try {
+      final stem = '$filePrefix${jobName.replaceFirst('final_composite_', '')}';
+      var file = File('${folder.path}${Platform.pathSeparator}$stem.png');
+      for (var n = 2; await file.exists(); n++) {
+        file = File('${folder.path}${Platform.pathSeparator}${stem}_$n.png');
+      }
+      return await file.writeAsBytes(png, flush: true);
+    } catch (error) {
+      debugPrint('MockPrinterService: could not save the sheet: $error');
+      return null;
+    }
   }
 }
 
@@ -82,12 +127,13 @@ class MockPrinterService implements PrinterService {
 ///
 /// Contract (the print server's own; see README → "Print server"), the same
 /// request as
-/// `curl -X POST {server}/print -F "file=@sheet.png" -F "copies=2"`:
+/// `curl -X POST {server}/print -F "file=@sheet.png" -F "copies=2" -F "name=Alice"`:
 /// ```
 /// POST {server}/print
 /// Content-Type: multipart/form-data
 ///   file   = the 300-DPI sheet PNG, as composed (filename: <job name>.png)
 ///   copies = sheets to print (= prints)
+///   name   = the guest's name (left out when there is none)
 /// → 2xx = accepted (body: optional message); anything else = error
 /// ```
 class NetworkPrinterService implements PrinterService {
@@ -113,12 +159,15 @@ class NetworkPrinterService implements PrinterService {
     return PrinterException(message);
   }
 
-  /// A `multipart/form-data` body with the `file` and `copies` fields.
+  /// A `multipart/form-data` body with the `file`, `copies` and (when given)
+  /// `name` fields.
   static ({String boundary, String fileName, Uint8List body}) formBody(
     Uint8List sheetPng, {
     required int copies,
     required String jobName,
+    String? name,
   }) {
+    final guest = name?.replaceAll(RegExp(r'[\r\n]'), ' ').trim() ?? '';
     const boundary = 'photobooth-form-7f3a9c2e5d1b';
     final file = jobName.toLowerCase().endsWith('.png')
         ? jobName
@@ -130,6 +179,9 @@ class NetworkPrinterService implements PrinterService {
           '--$boundary\r\n'
           'Content-Disposition: form-data; name="copies"\r\n\r\n'
           '$copies\r\n'
+          '${guest.isEmpty ? '' : '--$boundary\r\n'
+                    'Content-Disposition: form-data; name="name"\r\n\r\n'
+                    '$guest\r\n'}'
           '--$boundary\r\n'
           'Content-Disposition: form-data; name="file"; '
           'filename="$safeFile"\r\n'
@@ -146,15 +198,21 @@ class NetworkPrinterService implements PrinterService {
     Uint8List sheetPng, {
     required int prints,
     String jobName = 'Photobooth',
+    String? name,
   }) async {
     final size = PrinterService.pngSize(sheetPng); // rejects non-PNG early
     final copies = prints;
-    final form = formBody(sheetPng, copies: copies, jobName: jobName);
+    final form = formBody(
+      sheetPng,
+      copies: copies,
+      jobName: jobName,
+      name: name,
+    );
     final started = DateTime.now();
     debugPrint(
       'PrintServer: POST $printUri file=${form.fileName} '
       '(${size.width}×${size.height}, ${(sheetPng.length / 1024).round()} KB) '
-      'copies=$copies',
+      'copies=$copies${name == null ? '' : ' name="$name"'}',
     );
 
     final client = HttpClient()..connectionTimeout = connectTimeout;

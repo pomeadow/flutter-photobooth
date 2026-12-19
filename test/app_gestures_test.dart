@@ -10,6 +10,7 @@ import 'package:flutter_photobooth/services/composite_service.dart';
 import 'package:flutter_photobooth/services/gesture_service.dart';
 import 'package:flutter_photobooth/services/printer_service.dart';
 import 'package:flutter_photobooth/services/session_service.dart';
+import 'package:flutter_photobooth/services/settings_service.dart';
 import 'package:flutter_photobooth/services/sound_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -131,6 +132,7 @@ void main() {
     Future<void> pumpApp(
       WidgetTester tester, {
       bool autoCountdown = true,
+      SettingsService? settings,
     }) async {
       tester.view.physicalSize = const Size(1920, 1080);
       tester.view.devicePixelRatio = 1;
@@ -150,6 +152,7 @@ void main() {
           gifs: null,
           gestures: gestures,
           autoCountdown: autoCountdown,
+          settings: settings,
         ),
       );
       await tester.pump(const Duration(milliseconds: 50)); // camera ready
@@ -200,6 +203,45 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text('3'), findsOneWidget);
+
+      await tester.tap(find.text('Back'));
+      await tester.pump();
+    });
+
+    SettingsService adminSettings({
+      required bool gestures,
+      required bool autoCountdown,
+    }) => SettingsService(
+      File('${root.path}/settings.json'),
+      defaultPin: '123456',
+      defaultGestures: gestures,
+      defaultAutoCountdown: autoCountdown,
+    );
+
+    testWidgets('admin: gestures off → no frames, the countdown still runs', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        settings: adminSettings(gestures: false, autoCountdown: true),
+      );
+      await tapStart(tester);
+      expect(gestures.frames, isNull, reason: 'gestures off: no frames');
+      expect(camera.framesStarted, 0);
+      expect(find.text('10'), findsOneWidget, reason: 'counting down');
+
+      await tester.tap(find.text('Back'));
+      await tester.pump();
+    });
+
+    testWidgets('admin: both off → the guest taps Capture', (tester) async {
+      await pumpApp(
+        tester,
+        settings: adminSettings(gestures: false, autoCountdown: false),
+      );
+      await tapStart(tester);
+      expect(find.text('Tap Capture to take a photo'), findsOneWidget);
+      expect(find.text('10'), findsNothing, reason: 'nothing counts down');
 
       await tester.tap(find.text('Back'));
       await tester.pump();

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../config/photo_filters.dart';
 import '../config/templates.dart';
 import '../theme/app_palette.dart';
 import '../widgets/design_canvas.dart';
@@ -31,9 +32,11 @@ typedef PreviewBuilder = Future<ui.Image> Function(
 /// Port of py-photobooth `ui/selection_screen.py`:
 /// - photos in a grid of 300×225 tiles, tap to toggle (gold border);
 /// - 2 selected → horizontal frames, 4 → vertical; first frame by default;
-/// - frame swatches + a hint built from the catalog's photo counts
+/// - a "Choose a template" title, like the other screens' titles;
+/// - under the photos, a hint built from the catalog's photo counts
 ///   ("Select 2 or all 4 photos", or "Select the print order of the 4
 ///   photos" when only one count exists);
+/// - frame swatches with "Select a template here" under them;
 /// - preview 480×640 (strip or whole sheet); Next only when it's ready.
 ///
 /// Differences: the preview stays in memory (Python wrote
@@ -56,6 +59,12 @@ String selectionHint(List<int> counts) {
 }
 
 class SelectionScreen extends StatefulWidget {
+  /// The screen's title, above everything.
+  static const title = 'Choose a template';
+
+  /// Under the frame swatches.
+  static const templateHint = 'Select a template here';
+
   const SelectionScreen({
     super.key,
     required this.photoPaths,
@@ -65,6 +74,8 @@ class SelectionScreen extends StatefulWidget {
     required this.onStartOver,
     this.imageFor,
     this.initialSelection,
+    this.onBack,
+    this.look = PhotoFilter.original,
   });
 
   /// This session's photos, oldest first.
@@ -73,6 +84,14 @@ class SelectionScreen extends StatefulWidget {
   final PreviewBuilder buildPreview;
   final ValueChanged<Selection> onNext;
   final VoidCallback onStartOver;
+
+  /// Back to the Look screen (step 27), with the current picks (null while
+  /// the count isn't valid) so they can be restored. Null = no Back button.
+  final ValueChanged<Selection?>? onBack;
+
+  /// The guest's colour look (step 27), shown on the photo tiles too (the
+  /// preview gets it from [buildPreview]).
+  final PhotoFilter look;
 
   /// Thumbnail provider per path (tests inject memory images).
   final ImageProvider Function(String path)? imageFor;
@@ -193,6 +212,15 @@ class _SelectionScreenState extends State<SelectionScreen> {
     _preview = image;
   }
 
+  void _back() {
+    final template = _template;
+    widget.onBack!(
+      template == null
+          ? null
+          : Selection(photos: List.of(_selected), template: template),
+    );
+  }
+
   void _next() {
     final template = _template;
     if (template == null || _preview == null) return;
@@ -207,13 +235,40 @@ class _SelectionScreenState extends State<SelectionScreen> {
           padding: const EdgeInsets.fromLTRB(60, 40, 60, 30),
           child: Column(
             children: [
+              Text(
+                SelectionScreen.title,
+                style: AppPalette.of(context).text.heading
+                    .copyWith(fontSize: 40),
+              ),
+              const SizedBox(height: 20),
               Expanded(
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
+                    const SizedBox(width: 200),
                     _previewPanel(),
-                    const SizedBox(width: 100),
-                    _photoGrid(),
+                    const SizedBox(width: 200),
+                    Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _photoGrid(),
+                        const SizedBox(height: 24),
+                        // Shrinks only if a wide (pack) font wouldn't fit
+                        // beside the preview.
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 900),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              _hint,
+                              textAlign: TextAlign.center,
+                              style: AppPalette.of(context).text.heading
+                                  .copyWith(fontSize: 32),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -252,7 +307,11 @@ class _SelectionScreenState extends State<SelectionScreen> {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Text('Preview', style: AppPalette.of(context).text.heading),
+        // Same size as the hints; only the title is bigger.
+        Text(
+          'Preview',
+          style: AppPalette.of(context).text.heading.copyWith(fontSize: 32),
+        ),
         const SizedBox(height: 10),
         SizedBox(width: 480, height: 640, child: content),
       ],
@@ -272,6 +331,7 @@ class _SelectionScreenState extends State<SelectionScreen> {
               key: ValueKey(path),
               image: imageFor(path),
               selected: _selected.contains(path),
+              look: widget.look,
               onTap: () => _togglePhoto(path),
             ),
         ],
@@ -312,7 +372,7 @@ class _SelectionScreenState extends State<SelectionScreen> {
               ),
               const SizedBox(height: 16),
               Text(
-                _hint,
+                SelectionScreen.templateHint,
                 style: AppPalette.of(context).text.heading
                     .copyWith(fontSize: 32),
               ),
@@ -323,10 +383,23 @@ class _SelectionScreenState extends State<SelectionScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              ThemedButton(
-                label: 'Start Over',
-                size: ThemedButtonSize.compact,
-                onPressed: widget.onStartOver,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.onBack != null) ...[
+                    ThemedButton(
+                      label: 'Back',
+                      size: ThemedButtonSize.compact,
+                      onPressed: _back,
+                    ),
+                    const SizedBox(width: 14),
+                  ],
+                  ThemedButton(
+                    label: 'Start Over',
+                    size: ThemedButtonSize.compact,
+                    onPressed: widget.onStartOver,
+                  ),
+                ],
               ),
               const SizedBox(height: 14),
               ThemedButton(

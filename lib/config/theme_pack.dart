@@ -19,12 +19,15 @@ import 'templates.dart';
 /// (`<app documents>/photobooth_themes/<pack>/`). Every file is optional:
 ///
 /// ```
-/// theme.json          {"name": "...", "colours": {"red": "#A12F35", "gold": ..., "pine": ..., "background": ...}}
+/// theme.json          {"name": "...", "startLabel": "START", "colours": {"red": "#A12F35", "gold": ..., "background": ...}}
 /// background.png      title background (any size; .jpg too); background_4x3.png optional
+/// instructions.png    "how it works" picture above START (any size; .jpg too)
 /// frames/             frame images + JSON (same rules as assets/templates/)
-/// buttons/            start.png 1600×796, timer.png 474×720,
-///                     counter.png 1089×839, stepper.png 252×300
-/// sounds/             bells.wav, shutter.wav (.mp3 / .m4a too)
+///                     plus optional Name.print.png print versions
+/// buttons/            start.png (any size; replaces the START ribbon),
+///                     timer.png 474×720, counter.png 1089×839,
+///                     stepper.png 252×300
+/// sounds/             timer.*, shutter.* (.wav, .mp3 or .m4a)
 /// font.ttf            guest-screen font (.otf too); the admin screen keeps
 ///                     the system font and the PIN pad the built-in one
 /// ```
@@ -75,7 +78,7 @@ class ThemeLibrary {
     palette: AppPalette.christmas,
     art: ThemeArt.builtIn,
     catalog: await TemplateCatalog.load(_bundle),
-    bellsSound: SoundService.bellsAsset,
+    timerSound: SoundService.timerAsset,
     shutterSound: SoundService.shutterAsset,
     warnings: const [],
   );
@@ -97,8 +100,12 @@ class ThemeLibrary {
     final json = await _readJson(dir, warnings);
     final art = ThemeArt(
       titleBackground: await _background(dir, warnings),
-      start: await _button(dir, 'start', ThemeArt.builtIn.start, warnings),
-      timer: await _button(dir, 'timer', ThemeArt.builtIn.timer, warnings),
+      start: await _picture(dir, 'buttons', 'start', warnings),
+      startLabel: json?.startLabel ?? ThemeArt.builtIn.startLabel,
+      // The only button with built-in art: never null.
+      timer:
+          await _button(dir, 'timer', ThemeArt.builtIn.timer, warnings) ??
+          ThemeArt.builtIn.timer,
       counter: await _button(
         dir,
         'counter',
@@ -111,6 +118,9 @@ class ThemeLibrary {
         ThemeArt.builtIn.stepper,
         warnings,
       ),
+      instructions:
+          await _picture(dir, null, 'instructions', warnings) ??
+          ThemeArt.builtIn.instructions,
     );
 
     final framesDir = Directory(p.join(dir.path, 'frames'));
@@ -139,9 +149,9 @@ class ThemeLibrary {
       ),
       art: art,
       catalog: catalog,
-      bellsSound:
-          _firstFile(dir, 'sounds', 'bells', _soundExtensions) ??
-          SoundService.bellsAsset,
+      timerSound:
+          _firstFile(dir, 'sounds', 'timer', _soundExtensions) ??
+          SoundService.timerAsset,
       shutterSound:
           _firstFile(dir, 'sounds', 'shutter', _soundExtensions) ??
           SoundService.shutterAsset,
@@ -153,7 +163,7 @@ class ThemeLibrary {
   // Admin screen (step 26d)
 
   /// Every image in pack [id]'s `frames/`, in path order, with whether it
-  /// can be offered and the pack's on/off, default and bleed settings.
+  /// can be offered and the pack's on/off and default settings.
   Future<List<PackFrame>> frames(String id) async {
     final dir = _packDir(id);
     final framesDir = Directory(p.join(dir.path, 'frames'));
@@ -164,7 +174,12 @@ class ThemeLibrary {
       requireJson: true,
       onSkip: (path, problem) => problems[path] = problem,
     );
-    final byPath = {for (final t in catalog.templates) t.asset: t};
+    final byPath = {
+      for (final t in catalog.templates) ...{
+        t.asset: t,
+        if (t.printVersion != null) t.printVersion!.asset: t.printVersion!,
+      },
+    };
     final images =
         (await DirectoryFrameFiles(framesDir).list())
             .where(
@@ -172,7 +187,16 @@ class ThemeLibrary {
                   TemplateCatalog.imageExtensions.any(f.toLowerCase().endsWith),
             )
             .toList()
-          ..sort();
+          // Each print version right after its frame.
+          ..sort((a, b) {
+            final byName = TemplateCatalog.screenName(a)
+                .compareTo(TemplateCatalog.screenName(b));
+            if (byName != 0) return byName;
+            final byKind =
+                (TemplateCatalog.isPrintVersion(a) ? 1 : 0) -
+                (TemplateCatalog.isPrintVersion(b) ? 1 : 0);
+            return byKind != 0 ? byKind : a.compareTo(b);
+          });
     return [
       for (final path in images)
         PackFrame(
@@ -180,14 +204,16 @@ class ThemeLibrary {
           template: byPath[path],
           problem: problems[path],
           hasJson: File(_jsonPathFor(path)).existsSync(),
-          on: !options.hidden.contains(p.basenameWithoutExtension(path)),
-          isDefault: options.defaultFrame == p.basenameWithoutExtension(path),
-          bleed: options.bleed[p.basenameWithoutExtension(path)] ?? 0,
+          on: !options.hidden.contains(TemplateCatalog.screenName(path)),
+          isDefault: options.defaultFrame == TemplateCatalog.screenName(path),
+          printOf: TemplateCatalog.isPrintVersion(path)
+              ? TemplateCatalog.screenName(path)
+              : null,
         ),
     ];
   }
 
-  /// Pack [id]'s frame settings (all on, no default, no bleed if unset).
+  /// Pack [id]'s frame settings (all on, no default if unset).
   Future<FrameOptions> frameOptions(String id) async =>
       (await _readJson(_packDir(id), []))?.frames ?? FrameOptions.none;
 
@@ -263,12 +289,17 @@ class ThemeLibrary {
       final ext = p.extension(v.asset!);
       await copy(v.asset!, i == 0 ? 'background$ext' : 'background_4x3$ext');
     }
-    await copy(ThemeArt.startAsset, 'buttons/start.png');
     await copy(ThemeArt.timerAsset, 'buttons/timer.png');
-    await copy(ThemeArt.counterAsset, 'buttons/counter.png');
-    await copy(ThemeArt.stepperAsset, 'buttons/stepper.png');
-    await copy(SoundService.bellsAsset, 'sounds/bells.wav');
-    await copy(SoundService.shutterAsset, 'sounds/shutter.wav');
+    await copy(ThemeArt.instructionsAsset, 'instructions.png');
+    // Keep the built-in sounds' own type (.m4a): the name says the format.
+    await copy(
+      SoundService.timerAsset,
+      'sounds/timer${p.extension(SoundService.timerAsset)}',
+    );
+    await copy(
+      SoundService.shutterAsset,
+      'sounds/shutter${p.extension(SoundService.shutterAsset)}',
+    );
 
     String hex(Color c) =>
         '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
@@ -280,7 +311,6 @@ class ThemeLibrary {
         'colours': {
           'red': hex(palette.red),
           'gold': hex(palette.gold),
-          'pine': hex(palette.pine),
           'background': hex(palette.background),
         },
       }),
@@ -380,6 +410,26 @@ class ThemeLibrary {
         : AppBackground(List.unmodifiable(variants));
   }
 
+  /// The pack's `[folder/]name.{png,jpg,jpeg}` at any size (the app only
+  /// scales it), or null if there is none or it can't be read (warning).
+  static Future<ImageProvider?> _picture(
+    Directory dir,
+    String? folder,
+    String name,
+    List<String> warnings,
+  ) async {
+    final path = _firstFile(dir, folder, name, _imageExtensions);
+    if (path == null) return null;
+    if (await imageSize(path) == null) {
+      final shown = folder == null
+          ? p.basename(path)
+          : '$folder/${p.basename(path)}';
+      warnings.add('$shown could not be read; using the built-in.');
+      return null;
+    }
+    return FileImage(File(path));
+  }
+
   /// Registers the pack's `font.ttf` / `font.otf` and returns its family
   /// name, or null (built-in font) if there is none or it is broken.
   ///
@@ -428,11 +478,11 @@ class ThemeLibrary {
   }
 
   /// `buttons/<name>.png` if it is exactly the required size, else
-  /// [builtIn].
-  static Future<ImageProvider> _button(
+  /// [builtIn] (null = no art: the plain code-drawn look).
+  static Future<ImageProvider?> _button(
     Directory dir,
     String name,
-    ImageProvider builtIn,
+    ImageProvider? builtIn,
     List<String> warnings,
   ) async {
     final path = p.join(dir.path, 'buttons', '$name.png');
@@ -503,7 +553,7 @@ class LoadedTheme {
     required this.palette,
     required this.art,
     required this.catalog,
-    required this.bellsSound,
+    required this.timerSound,
     required this.shutterSound,
     required this.warnings,
     this.directory,
@@ -520,7 +570,7 @@ class LoadedTheme {
   final TemplateCatalog catalog;
 
   /// Asset path or file path, for [SoundService.load].
-  final String bellsSound;
+  final String timerSound;
   final String shutterSound;
 
   /// What was skipped or fell back, for the admin screen.
@@ -535,18 +585,24 @@ class LoadedTheme {
     palette: palette,
     art: art,
     catalog: catalog,
-    bellsSound: bellsSound,
+    timerSound: timerSound,
     shutterSound: shutterSound,
     warnings: List.unmodifiable([...warnings, ...more]),
   );
 }
 
 class _ThemeJson {
-  _ThemeJson(this.name, this.palette, this.frames);
+  _ThemeJson(this.name, this.palette, this.frames, this.startLabel);
 
   final String? name;
   final AppPalette? palette;
   final FrameOptions frames;
+
+  /// The word on the START ribbon (`"startLabel"`), or null for START.
+  final String? startLabel;
+
+  /// The longest `"startLabel"` accepted; longer ones are ignored.
+  static const maxStartLabel = 24;
 
   static _ThemeJson parse(Map<String, Object?> data, List<String> warnings) {
     final name = data['name'];
@@ -561,10 +617,23 @@ class _ThemeJson {
       warnings.add('theme.json: "colours" must be an object.');
     }
     final text = name is String && name.trim().isNotEmpty ? name.trim() : null;
+    final label = data['startLabel'];
+    String? startLabel;
+    if (label is String &&
+        label.trim().isNotEmpty &&
+        label.trim().length <= maxStartLabel) {
+      startLabel = label.trim();
+    } else if (label != null) {
+      warnings.add(
+        'theme.json: "startLabel" must be text of 1–$maxStartLabel '
+        'characters; using START.',
+      );
+    }
     return _ThemeJson(
       text,
       palette,
       FrameOptions.parse(data['frames'], warnings),
+      startLabel,
     );
   }
 
@@ -590,15 +659,13 @@ class _ThemeJson {
     const base = AppPalette.christmas;
     final red = read('red');
     final gold = read('gold');
-    final pine = read('pine');
     final background = read('background');
-    if (red == null && gold == null && pine == null && background == null) {
+    if (red == null && gold == null && background == null) {
       return null;
     }
     final derived = AppPalette.fromBase(
       red: red ?? base.red,
       gold: gold ?? base.gold,
-      pine: pine ?? base.pine,
       background: background ?? base.background,
     );
     return red != null
@@ -608,7 +675,6 @@ class _ThemeJson {
             redHover: base.redHover,
             redPressed: base.redPressed,
             gold: derived.gold,
-            pine: derived.pine,
             background: derived.background,
           );
   }
@@ -624,17 +690,13 @@ Color? parseHex(String text) {
 /// A pack's frame settings from the admin screen, in `theme.json`:
 ///
 /// ```json
-/// "frames": {"hidden": ["name", …], "default": "name", "bleed": {"name": 3}}
+/// "frames": {"hidden": ["name", …], "default": "name"}
 /// ```
 ///
 /// Frames are named by file name without extension ([FrameTemplate.name]).
 @immutable
 class FrameOptions {
-  const FrameOptions({
-    this.hidden = const {},
-    this.defaultFrame,
-    this.bleed = const {},
-  });
+  const FrameOptions({this.hidden = const {}, this.defaultFrame});
 
   static const none = FrameOptions();
 
@@ -644,51 +706,31 @@ class FrameOptions {
   /// Shown first, so it is preselected (else path order decides).
   final String? defaultFrame;
 
-  /// Pixels each frame's slots grow on every side ([FrameLayout.withBleed]).
-  final Map<String, int> bleed;
+  bool get isEmpty => hidden.isEmpty && defaultFrame == null;
 
-  bool get isEmpty => hidden.isEmpty && defaultFrame == null && bleed.isEmpty;
-
-  /// [templates] without the hidden ones, the default first, bleed applied.
+  /// [templates] without the hidden ones, the default first.
   List<FrameTemplate> apply(List<FrameTemplate> templates) {
     final shown = [
       for (final t in templates)
-        if (!hidden.contains(t.name))
-          (bleed[t.name] ?? 0) == 0
-              ? t
-              : t.withLayout(t.layout.withBleed(bleed[t.name]!)),
+        if (!hidden.contains(t.name)) t,
     ];
     final first = shown.where((t) => t.name == defaultFrame);
     return [...first, ...shown.where((t) => t.name != defaultFrame)];
   }
 
-  FrameOptions withFrame(String name, {bool? on, bool? isDefault, int? bleed}) {
+  FrameOptions withFrame(String name, {bool? on, bool? isDefault}) {
     final hidden = {...this.hidden};
     if (on == true) hidden.remove(name);
     if (on == false) hidden.add(name);
     var defaultFrame = this.defaultFrame;
     if (isDefault == true) defaultFrame = name;
     if (isDefault == false && defaultFrame == name) defaultFrame = null;
-    final bleeds = {...this.bleed};
-    if (bleed != null) {
-      if (bleed == 0) {
-        bleeds.remove(name);
-      } else {
-        bleeds[name] = bleed;
-      }
-    }
-    return FrameOptions(
-      hidden: hidden,
-      defaultFrame: defaultFrame,
-      bleed: bleeds,
-    );
+    return FrameOptions(hidden: hidden, defaultFrame: defaultFrame);
   }
 
   Map<String, Object> toJson() => {
     if (hidden.isNotEmpty) 'hidden': (hidden.toList()..sort()),
     'default': ?defaultFrame,
-    if (bleed.isNotEmpty)
-      'bleed': {for (final k in bleed.keys.toList()..sort()) k: bleed[k]!},
   };
 
   static FrameOptions parse(Object? value, List<String> warnings) {
@@ -699,14 +741,10 @@ class FrameOptions {
     }
     final hidden = value['hidden'];
     final defaultFrame = value['default'];
-    final bleed = value['bleed'];
     final ok =
         (hidden == null ||
             (hidden is List && hidden.every((e) => e is String))) &&
-        (defaultFrame == null || defaultFrame is String) &&
-        (bleed == null ||
-            (bleed is Map<String, Object?> &&
-                bleed.values.every((v) => v is int && v >= 0 && v <= 100)));
+        (defaultFrame == null || defaultFrame is String);
     if (!ok) {
       warnings.add(
         'theme.json: "frames" settings are not valid; all frames are on.',
@@ -716,7 +754,6 @@ class FrameOptions {
     return FrameOptions(
       hidden: {...?(hidden as List?)?.cast<String>()},
       defaultFrame: defaultFrame as String?,
-      bleed: {...?(bleed as Map<String, Object?>?)?.cast<String, int>()},
     );
   }
 
@@ -724,15 +761,11 @@ class FrameOptions {
   bool operator ==(Object other) =>
       other is FrameOptions &&
       setEquals(other.hidden, hidden) &&
-      other.defaultFrame == defaultFrame &&
-      mapEquals(other.bleed, bleed);
+      other.defaultFrame == defaultFrame;
 
   @override
-  int get hashCode => Object.hash(
-    Object.hashAllUnordered(hidden),
-    defaultFrame,
-    Object.hashAllUnordered(bleed.entries.map((e) => (e.key, e.value))),
-  );
+  int get hashCode =>
+      Object.hash(Object.hashAllUnordered(hidden), defaultFrame);
 }
 
 /// One image in a pack's `frames/`, for the admin screen.
@@ -745,12 +778,18 @@ class PackFrame {
     required this.hasJson,
     required this.on,
     required this.isDefault,
-    required this.bleed,
+    this.printOf,
   });
 
   final String path;
 
-  /// The loaded frame (slots as in its JSON, before bleed), or null if it
+  /// For a frame's print version (`Snow.print.png`), the frame's name
+  /// (`Snow`); null for a frame. On/off and default are the frame's.
+  final String? printOf;
+
+  bool get isPrintVersion => printOf != null;
+
+  /// The loaded frame (slots as in its JSON), or null if it
   /// can't be offered (see [problem]).
   final FrameTemplate? template;
 
@@ -759,11 +798,10 @@ class PackFrame {
   final bool hasJson;
   final bool on;
   final bool isDefault;
-  final int bleed;
 
   /// File name without extension; the key in [FrameOptions].
   String get name => p.basenameWithoutExtension(path);
 
-  /// Whether guests see it.
-  bool get offered => template != null && on;
+  /// Whether guests see it (a print version never is on its own).
+  bool get offered => !isPrintVersion && template != null && on;
 }

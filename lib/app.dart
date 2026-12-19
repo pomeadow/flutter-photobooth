@@ -7,21 +7,25 @@ import 'package:flutter_photobooth/services/drive_upload_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import 'config/photo_filters.dart';
 import 'config/templates.dart';
 import 'config/theme_pack.dart';
 import 'screens/admin_screen.dart';
 import 'screens/camera_screen.dart';
+import 'screens/filter_screen.dart';
 import 'screens/print_screen.dart';
 import 'screens/selection_screen.dart';
 import 'screens/share_screen.dart';
 import 'screens/title_screen.dart';
 import 'services/settings_service.dart';
 import 'services/camera/camera_service.dart';
+import 'services/camera/ios_camera_service.dart';
 import 'services/camera/macos_camera_service.dart';
 import 'services/camera/plugin_camera_service.dart';
 import 'services/composite_service.dart';
 import 'services/gesture_service.dart';
 import 'services/gif_service.dart';
+import 'services/guest_gifs.dart';
 import 'services/kiosk_service.dart';
 import 'services/printer_service.dart';
 import 'services/session_service.dart';
@@ -45,9 +49,9 @@ CameraService createCamera() {
     return MacosCameraService(config: CameraConfig(name: name));
   }
   if (Platform.isIOS) {
-    // iPad booth: an external (USB-C) camera if attached, else the front
-    // camera, which faces the guests.
-    return PluginCameraService(
+    // iPad booth: an external (USB-C) camera if attached (iPadOS 17+),
+    // else the front camera, which faces the guests.
+    return IosCameraService(
       config: CameraConfig(name: name, facing: CameraFacing.front),
     );
   }
@@ -58,18 +62,28 @@ CameraService createCamera() {
 
 /// The Print button's work: encode [sheet] at 300 DPI, save a new
 /// `final_composite_*.png` in the session (every press, as in Python), then
-/// send it to [printer]. Returns the saved file.
+/// send it to [printer] with the guest's [name]. Returns the saved file.
+///
+/// [printSheet] is the frame's print version (`<name>.print.png`, made with
+/// the margins the printer needs); when given, it is what gets printed, while
+/// the saved file (and the Drive download) stays [sheet], the version the
+/// guest saw on screen.
 Future<File> saveAndPrint({
   required ui.Image sheet,
   required int prints,
   required CompositeService composer,
   required SessionService session,
   required PrinterService printer,
+  ui.Image? printSheet,
+  String? name,
 }) async {
   final png = await composer.encodePng(sheet);
   final file = await session.saveFinalComposite(png);
-  final name = file.uri.pathSegments.last.replaceAll('.png', '');
-  await printer.printSheet(png, prints: prints, jobName: name);
+  final job = file.uri.pathSegments.last.replaceAll('.png', '');
+  final toPrint = printSheet == null
+      ? png
+      : await composer.encodePng(printSheet);
+  await printer.printSheet(toPrint, prints: prints, jobName: job, name: name);
   return file;
 }
 
@@ -94,17 +108,26 @@ const String gifChoice = String.fromEnvironment('GIF', defaultValue: 'on');
 GifService? createGifService() =>
     gifChoice == 'off' ? null : const GifService();
 
+/// The "Pick your look" screen between the camera and the selection screen
+/// (step 27). On unless `--dart-define=FILTERS=off`; off = no Look screen,
+/// photos and GIF as captured.
+const String filterChoice = String.fromEnvironment(
+  'FILTERS',
+  defaultValue: 'on',
+);
+
 /// Hand-gesture capture (step 23): an open palm held ~1 s cuts the countdown
-/// to 3 s. On unless `--dart-define=GESTURE=off`, which loads no model and
-/// opens no frame stream: the camera screen behaves exactly as before.
+/// to 3 s. The admin's "Hand gestures" switch decides; this
+/// (`--dart-define=GESTURE=off`) is only its starting value. While off, no
+/// model is loaded and no frame stream is opened.
 const String gestureChoice = String.fromEnvironment(
   'GESTURE',
   defaultValue: 'on',
 );
 
-/// The automatic 10 s / 5 s countdown. `--dart-define=AUTO_COUNTDOWN=off`
-/// makes the camera screen wait for a palm before each photo. Only applies
-/// while gestures work: without them the countdown is always automatic.
+/// The automatic countdown. The admin's "Auto countdown" switch decides;
+/// this (`--dart-define=AUTO_COUNTDOWN=off`) is only its starting value. Off:
+/// each photo starts with an open palm or the Capture button.
 const String autoCountdownChoice = String.fromEnvironment(
   'AUTO_COUNTDOWN',
   defaultValue: 'on',
@@ -148,7 +171,9 @@ DriveUploadService? createDriveUploader() => driveServer.isEmpty
 /// Which printer. Printing itself lives in the user's separate printer code
 /// (python_parallel_print behind a small print server); this app only sends
 /// it the sheet. Choose at build time:
-/// - `--dart-define=PRINTER=mock` (default): log only.
+/// - `--dart-define=PRINTER=mock` (default): log only, and save each sheet it
+///   receives as `mock_print_<time>.png` in the folder from [mockFolder]
+///   (the current session's).
 /// - `--dart-define=PRINTER=network --dart-define=PRINT_SERVER=http://host:8765`:
 ///   send each sheet to the print server (default server: localhost:8765).
 const String printerChoice = String.fromEnvironment(
@@ -160,43 +185,12 @@ const String printServer = String.fromEnvironment(
   defaultValue: 'http://localhost:8765',
 );
 
-PrinterService createPrinter() => printerChoice == 'network'
+PrinterService createPrinter({Directory? Function()? mockFolder}) =>
+    printerChoice == 'network'
     ? NetworkPrinterService(server: Uri.parse(printServer))
-    : MockPrinterService();
+    : MockPrinterService(saveInto: mockFolder);
 
-/// A made GIF: its [bytes], and the [file] it was saved as (null if saving
-/// failed). The Drive upload reuses the saved file's name.
-typedef GuestGif = ({Uint8List bytes, File? file});
-
-/// The guest's GIF: made from [photos] (all 4 captured) and saved into
-/// [session] — the one the photos came from, even if the guest has started
-/// over by the time it's done. Never throws: returns null if it can't be made
-/// (the share screen then hides the GIF panel); a save failure still returns
-/// the GIF (with a null [GuestGif.file]) so it can be shown.
-Future<GuestGif?> makeAndSaveGif({
-  required List<String> photos,
-  required Session? session,
-  required GifService gifs,
-  required SessionService sessions,
-}) async {
-  if (photos.isEmpty || session == null) return null;
-  final Uint8List gif;
-  try {
-    gif = await gifs.create(photos);
-  } catch (error) {
-    debugPrint('GIF could not be made: $error');
-    return null;
-  }
-  File? file;
-  try {
-    file = await sessions.saveGif(gif, session: session);
-  } catch (error) {
-    debugPrint('GIF could not be saved: $error');
-  }
-  return (bytes: gif, file: file);
-}
-
-enum _Screen { title, camera, selection, print, share, admin }
+enum _Screen { title, camera, look, selection, print, share, admin }
 
 /// App shell: owns the services and switches screens.
 ///
@@ -215,7 +209,9 @@ class PhotoboothApp extends StatefulWidget {
     this.gifs = const GifService(),
     this.drive,
     this.gestures,
+    this.loadGestures,
     this.autoCountdown = true,
+    this.filters = false,
     this.palette = AppPalette.christmas,
     this.art = ThemeArt.builtIn,
     this.themes,
@@ -264,12 +260,22 @@ class PhotoboothApp extends StatefulWidget {
   // Null = feature off: nothing is uploaded and no QR is shown.
   final DriveUploadService? drive;
 
-  /// Open-palm detection on the camera screen. Null = off (or unsupported).
+  /// Open-palm detection on the camera screen, if already loaded. Null = not
+  /// loaded (off at start-up, or unsupported).
   final GestureService? gestures;
 
-  /// False = the camera screen waits for a palm (`AUTO_COUNTDOWN=off`).
-  /// Ignored without [gestures].
+  /// Loads the hand model when the admin switches gestures on and it isn't
+  /// loaded yet ([createGestureService]); null = it can't be loaded here.
+  final Future<GestureService?> Function()? loadGestures;
+
+  /// False = the camera screen waits for a palm or Capture before each
+  /// photo. With [settings], the admin's "Auto countdown" switch decides.
   final bool autoCountdown;
+
+  /// Show the "Pick your look" screen after the camera (step 27,
+  /// `FILTERS`). Off = straight to selection, photos as captured.
+  /// With [settings], the admin's switch decides instead.
+  final bool filters;
 
   @override
   State<PhotoboothApp> createState() => _PhotoboothAppState();
@@ -282,6 +288,9 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
   late TemplateCatalog _catalog = widget.catalog;
   late AppPalette _palette = widget.palette;
   late ThemeArt _art = widget.art;
+
+  /// The hand-gesture service; loaded later if the admin switches it on.
+  late GestureService? _gestures = widget.gestures;
   late LoadedTheme? _theme = widget.theme;
 
   /// For dialogs opened by the shell (the admin PIN), below MaterialApp.
@@ -291,7 +300,16 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
   List<String> _photos = const [];
   Selection? _selection;
 
-  /// This guest's GIF, started when the camera finishes (null = not started).
+  /// The guest's name from the print screen (sent to the print server).
+  String _guestName = '';
+
+  /// The guest's colour look (step 27); Original when the Look screen is off.
+  PhotoFilter _look = PhotoFilter.original;
+
+  /// This guest's GIF, encoded per look and saved on Print (null = GIF off).
+  GuestGifs? _guestGifs;
+
+  /// The GIF shown on the share screen: the printed look's, set on Print.
   Future<Uint8List?>? _gif;
 
   /// This guest's Drive folder (for the QR code), started when the camera
@@ -317,7 +335,7 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
     unawaited(widget.camera.stop());
     widget.camera.dispose();
     unawaited(widget.sounds.dispose());
-    unawaited(widget.gestures?.dispose());
+    unawaited(_gestures?.dispose());
     super.dispose();
   }
 
@@ -328,8 +346,8 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
       if (mounted) {
         setState(() {
           final camera = widget.camera;
-          _palms = camera.supportsFrames
-              ? widget.gestures?.palms(camera.frames())
+          _palms = camera.supportsFrames && _gesturesOn
+              ? _gestures?.palms(camera.frames())
               : null;
           _screen = _Screen.camera;
         });
@@ -370,7 +388,7 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
   /// Puts [theme] into use: colours, art, frames now; sounds reloaded.
   Future<void> _applyTheme(LoadedTheme theme) async {
     await widget.sounds.load(
-      bells: theme.bellsSound,
+      timer: theme.timerSound,
       shutter: theme.shutterSound,
     );
     widget.composer.clearCache();
@@ -393,6 +411,9 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
     setState(() {
       _photos = const [];
       _selection = null;
+      _look = PhotoFilter.original;
+      _guestName = '';
+      _guestGifs = null;
       _gif = null;
       _driveFolder = null;
       _palms = null;
@@ -400,63 +421,74 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
     });
   }
 
-  Future<void> _toSelection() async {
+  /// The camera is done: the Look screen (when on), else selection.
+  Future<void> _afterCamera() async {
     final files = await widget.session.listPhotos();
     if (!mounted) return;
     final photos = [for (final f in files) f.path];
     final session = widget.session.current;
     final gifs = widget.gifs;
-    final made = gifs == null ? null : _makeGif(photos, session, gifs);
     setState(() {
       _photos = photos;
-      // All 4 photos → GIF in the background; ready by the share screen.
-      // Null when the GIF feature is off.
-      _gif = made?.then((gif) => gif?.bytes);
-      _driveFolder = _shareSession(session, made);
+      // All the photos → GIF, made per look in the background.
+      _guestGifs = gifs == null
+          ? null
+          : GuestGifs(
+              gifs: gifs,
+              photos: photos,
+              session: session,
+              sessions: widget.session,
+              drive: widget.drive,
+            );
+      _driveFolder = _shareFolder(session);
       _palms = null;
+    });
+    if (_filtersOn) {
+      setState(() => _screen = _Screen.look);
+    } else {
+      _chooseLook(PhotoFilter.original);
+    }
+  }
+
+  /// The admin's switch, read per guest (so a change applies to the next
+  /// guest); the build setting without settings.
+  bool get _filtersOn => widget.settings?.filtersEnabled ?? widget.filters;
+
+  /// Whether guests get hand gestures (the admin's switch; without settings,
+  /// whenever a service was given).
+  bool get _gesturesOn => widget.settings?.gesturesEnabled ?? true;
+
+  /// For the admin's "Hand gestures" switch: makes sure the model is loaded.
+  /// False if it can't be (the camera has no frame stream, or it failed).
+  Future<bool> _ensureGestures() async {
+    if (_gestures != null) return true;
+    final load = widget.loadGestures;
+    if (load == null) return false;
+    _gestures = await load();
+    return _gestures != null;
+  }
+
+  /// Look chosen: start its GIF now (ready by the share screen), then
+  /// selection.
+  void _chooseLook(PhotoFilter look) {
+    unawaited(_guestGifs?.encode(look));
+    setState(() {
+      _look = look;
       _screen = _Screen.selection;
     });
   }
 
-  Future<GuestGif?> _makeGif(
-    List<String> photos,
-    Session? session,
-    GifService gifs,
-  ) => makeAndSaveGif(
-    photos: photos,
-    session: session,
-    gifs: gifs,
-    sessions: widget.session,
-  );
+  /// Every photo through the guest's look.
+  Map<String, PhotoFilter> _lookFor(List<String> photos) =>
+      _look == PhotoFilter.original
+      ? const {}
+      : {for (final photo in photos) photo: _look};
 
-  /// Folder link for the QR (null = off or failed; never throws). Uploads the
-  /// GIF into it in the background once it's ready (if the GIF feature is on).
-  Future<DriveFolder?>? _shareSession(
-    Session? session,
-    Future<GuestGif?>? gif,
-  ) {
+  /// Folder link for the QR (null = off or failed; never throws).
+  Future<DriveFolder?>? _shareFolder(Session? session) {
     final drive = widget.drive;
     if (drive == null || session == null) return null;
     final name = p.basename(session.folder.path); // session_YYYYmmdd_HHMMSS
-    if (gif != null) {
-      unawaited(() async {
-        final made = await gif;
-        if (made == null) return;
-        try {
-          await drive.upload(
-            made.bytes,
-            // Same name as on disk; the session time if it couldn't be saved.
-            name: made.file == null
-                ? 'animation_${name.substring(8)}.gif'
-                : p.basename(made.file!.path),
-            session: name,
-            contentType: 'image/gif',
-          );
-        } catch (error) {
-          debugPrint('GIF upload failed: $error');
-        }
-      }());
-    }
     return drive
         .folder(name)
         .then<DriveFolder?>(
@@ -468,15 +500,40 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
         );
   }
 
-  Future<void> _printSheet(ui.Image sheet, int prints) async {
+  Future<void> _printSheet(ui.Image sheet, int prints, String name) async {
+    // The look is final now: save + upload its GIF (once), even if the
+    // print fails (a failed print still goes to the share screen).
+    final guestGifs = _guestGifs;
+    if (guestGifs != null && !guestGifs.isCommitted) {
+      unawaited(guestGifs.commit(_look));
+      _gif = guestGifs.encode(_look);
+    }
     final session = widget.session.current;
-    final file = await saveAndPrint(
-      sheet: sheet,
-      prints: prints,
-      composer: widget.composer,
-      session: widget.session,
-      printer: widget.printer,
-    );
+    // A frame with a print version (`<name>.print.png`) prints that design;
+    // the sheet shown (and saved) is the screen one.
+    final selection = _selection!;
+    final printVersion = selection.template.printVersion;
+    final printSheet = printVersion == null
+        ? null
+        : await widget.composer.compose(
+            printVersion,
+            selection.photos,
+            filters: _lookFor(selection.photos),
+          );
+    final File file;
+    try {
+      file = await saveAndPrint(
+        sheet: sheet,
+        printSheet: printSheet,
+        prints: prints,
+        composer: widget.composer,
+        session: widget.session,
+        printer: widget.printer,
+        name: name,
+      );
+    } finally {
+      printSheet?.dispose();
+    }
     final drive = widget.drive;
     if (drive == null || session == null) return;
     unawaited(
@@ -495,7 +552,11 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
   }
 
   Future<ui.Image> _buildPreview(FrameTemplate t, List<String> photos) async {
-    final composite = await widget.composer.compose(t, photos);
+    final composite = await widget.composer.compose(
+      t,
+      photos,
+      filters: _lookFor(photos),
+    );
     // Frames whose two strips differ show the whole sheet.
     if (t.layout.previewFull) return composite;
     try {
@@ -531,6 +592,8 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
           onApply: _applyTheme,
           onClose: _closeAdmin,
           onOpenFolder: widget.openFolder,
+          gesturesAvailable: widget.camera.supportsFrames,
+          loadGestures: _ensureGestures,
         ),
         _Screen.camera => CameraScreen(
           camera: widget.camera,
@@ -538,30 +601,48 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
           onPhoto: (photo) =>
               widget.session.savePhoto(photo.bytes, extension: photo.extension),
           onBack: _toTitle,
-          onDone: _toSelection,
+          onDone: _afterCamera,
           palms: _palms,
-          autoStart: widget.autoCountdown,
+          autoStart: widget.settings?.autoCountdown ?? widget.autoCountdown,
+        ),
+        _Screen.look => FilterScreen(
+          photoPaths: _photos,
+          initial: _look,
+          onNext: _chooseLook,
+          onStartOver: _toTitle,
         ),
         _Screen.selection => SelectionScreen(
           photoPaths: _photos,
           initialSelection: _selection,
           catalog: _catalog,
           buildPreview: _buildPreview,
+          look: _look,
           onNext: (selection) => setState(() {
             _selection = selection;
             _screen = _Screen.print;
           }),
           onStartOver: _toTitle,
+          onBack: _filtersOn
+              ? (picks) => setState(() {
+                  _selection = picks;
+                  _screen = _Screen.look;
+                })
+              : null,
         ),
         _Screen.print => PrintScreen(
-          buildSheet: () =>
-              widget.composer.compose(_selection!.template, _selection!.photos),
+          buildSheet: () => widget.composer.compose(
+            _selection!.template,
+            _selection!.photos,
+            filters: _lookFor(_selection!.photos),
+          ),
           printSheet: _printSheet,
+          initialName: _guestName,
+          onNameChanged: (name) => _guestName = name,
           previewFull: _selection!.template.layout.previewFull,
           onBack: () => setState(() => _screen = _Screen.selection),
           onStartOver: _toTitle,
           // Nothing to share (GIF and Drive both off) → the print popup.
-          onPrinted: _gif == null && _driveFolder == null
+          onPrinted: _guestGifs == null && _driveFolder == null
               ? null
               : (printed) => setState(() {
                   _printed = printed;

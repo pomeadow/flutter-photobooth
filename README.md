@@ -102,26 +102,37 @@ Hand gestures make the Mac release app about **114 MB** (48 MB zipped), up from 
 2. **Camera:** countdown, 4 photos, flash, sounds. **Hand gestures** (macOS and iPad): an
    open palm held for about 1 s cuts the countdown to 3 s, and a gold ring fills while the
    palm is held.
-3. **Selection:** pick 2 or 4 photos and a frame, with a live preview.
-4. **Print:** the guest's strip, then Print Photo.
-5. **Share:** the guest's **animated GIF** plays, next to a QR code for their photos. The GIF is
-   made from the guest's photos in the background after the camera and saved as
-   `animation_*.gif`.
+3. **Pick your look** (can be switched off): Original, Film, Black & White, Sepia, Warm, Cool
+   or Vintage, for every photo on the print and in the GIF. The frame keeps its colours.
+4. **Selection:** pick order of photos and a frame, with a live preview. **Back** returns to the
+   look.
+5. **Print:** the guest's strip, the number of prints and **their name** (typed on a big
+   on-screen keyboard; required, it's sent to the print server), then Print Photo.
+6. **Share:** the guest's **animated GIF** plays, next to a QR code for their photos. The GIF is
+   made from all the guest's photos, in their look, in the background while they choose, and
+   saved as `animation_*.gif` (and uploaded) when they press Print. A guest who starts over
+   before printing leaves no GIF.
 
 Photos land in the session folder (see below).
 
-**Hand-gesture settings** (build-time `--dart-define`s; fully restart after changing them):
+**Hand gestures and the countdown** are switched in the admin screen (**Guest options → Hand
+gestures / Auto countdown**), saved in `photobooth_settings.json`. These build settings only
+set their starting values on a device whose admin hasn't touched the switches yet:
 
 | Setting | Default | Effect |
 |---|---|---|
-| `GESTURE=off` | `on` | No hand model, no camera frame stream: the camera screen works exactly as before. |
-| `AUTO_COUNTDOWN=off` | `on` | The camera screen waits ("Hold up an open hand ✋") and a palm starts a 3 s countdown. Ignored when gestures aren't available, so there's always a countdown. |
+| `GESTURE=off` | `on` | Hand gestures start off: no hand model is loaded and no camera frame stream is opened. Switching it on in the admin screen loads the model then (a few seconds). |
+| `AUTO_COUNTDOWN=off` | `on` | Nothing counts down by itself: each photo starts with an open palm (a 2 s countdown) or the **Capture** button. With gestures off, guests tap Capture. |
 
 Gestures need a camera that streams frames: **macOS and iPad yes, Windows not yet**
-(`camera_windows` has no frame stream). On Windows, and if the hand model fails to load, the
-app runs normally without gestures.
+(`camera_windows` has no frame stream). On Windows the admin switch is greyed out, and if the
+hand model fails to load, the app runs normally without gestures.
 
 Example: `flutter run -d macos --dart-define=AUTO_COUNTDOWN=off`
+
+**Colour looks:** switched on/off in the admin screen (**Guest options → Colour looks**).
+`--dart-define=FILTERS=off` only sets the starting value on a device whose admin hasn't
+touched the switch yet.
 
 ### Event devices (run only)
 
@@ -223,14 +234,20 @@ Verified on an **iPadOS 26** iPad, built with Xcode 16.x.
    Guided Access → on (set a passcode); open the app and **triple-click the top (or Home)
    button** → Start. Triple-click again and enter the passcode to leave.
 
-**Camera notes**
-- **Windows:** any webcam Windows sees works. Close other apps that use the camera (Teams,
-  Zoom, the Camera app); only one app can hold it at a time.
-- **Mac:** uses the built-in camera (or the first external one, depending on the configured
-  index). If the camera was refused, re-enable it in System Settings → Privacy & Security →
-  Camera.
-- **iPad:** uses the **front** camera, facing the guests. The permission prompt appears the first
-  time; if it was declined, re-enable it in Settings → Privacy & Security → Camera.
+**Camera notes** (an external USB webcam is picked first everywhere it can be; see "Camera")
+- **Mac:** USB webcams work (checked). If the camera was refused, re-enable it in System
+  Settings → Privacy & Security → Camera.
+- **iPad:** USB-C webcams need **iPadOS 17 or later** and an iPad with USB-C. The app uses its
+  own camera code for this (`ios/Runner/PhotoboothCamera.swift`), because the standard Flutter
+  camera plugin only sees the iPad's own cameras. **Plug the webcam in before starting the app.**
+  Without a webcam the **front** camera is used. Unplugging it during an event shows "Camera
+  problem" (restart the app). Tested with a USB webcam on an iPad. The permission prompt appears the first time; if it was declined,
+  re-enable it in Settings → Flutter Photobooth → Camera.
+- **Windows (not built yet):** the Windows camera plugin lists every camera Windows sees, USB
+  webcams included, so it should work as-is; check on the first Windows build. Close other apps
+  that use the camera (Teams, Zoom, the Camera app); only one app can hold it at a time.
+- **Android (not built yet, not a target):** the Android camera plugin can't use USB webcams on
+  most devices (only those whose system supports external cameras); expect the built-in camera.
 
 **Printing: a separate print server (not part of this app)**
 
@@ -240,13 +257,14 @@ portrait) runs as a small **print server**. The app sends it each finished sheet
 network. One print PC can serve every booth device, or it can run on the same machine.
 
 - **Contract** (the print server's own; the app sends the same request as
-  `curl -X POST http://<print-pc>/print -F "file=@sheet.png" -F "copies=2"`):
+  `curl -X POST http://<print-pc>/print -F "file=@sheet.png" -F "copies=2" -F "name=Mary Tan"`):
   ```
   POST <PRINT_SERVER>/print
   Content-Type: multipart/form-data
     file   = the 300-DPI sheet PNG, as composed — 1800×1200 or 1200×1800, not rotated
              (filename final_composite_<time>.png)
     copies = number of sheets
+    name   = the guest's name (UTF-8, one line, up to 20 characters)
 
   → reply 2xx (optional text body)  = accepted
   → anything else (text body)        = error, shown to the guest as "Couldn't print"
@@ -254,7 +272,14 @@ network. One print PC can serve every booth device, or it can run on the same ma
   `copies` is the number of **sheets**: the guest's "Number of prints" (1, 2, 3…), since the
   preview shows the whole sheet. The sheet is also saved as
   `final_composite_*.png` in the session folder before sending.
-- **Turning it on:** builds use a **mock printer** (logs only) unless built with:
+  `name` is typed by the guest on the print screen's on-screen keyboard (A–Z, space, hyphen;
+  title case, e.g. "Mary-Jane Tan"). **Print stays disabled until a name is typed**, also with
+  the mock printer.
+- **Turning it on:** builds use a **mock printer** unless built with the line below. The mock
+  prints nothing: it logs each job and saves the exact sheet it received as
+  `mock_print_<time>.png` in the guest's session folder, next to `final_composite_*.png`
+  (the screen version). For a frame with a print version, that's the only place to see the
+  printed sheet before a real print.
   ```bash
   flutter build windows --release --dart-define=PRINTER=network --dart-define=PRINT_SERVER=http://192.168.1.50:8765
   # PRINT_SERVER is host + port, e.g. http://print-pc:80; default http://localhost:8765
@@ -265,6 +290,10 @@ network. One print PC can serve every booth device, or it can run on the same ma
 - **On the print PC:** install the Canon driver and print a Windows test page first. In the
   driver's preferences choose Postcard size (4×6 in / 100×148 mm) and **borderless**. Load
   Postcard paper and ink.
+- **Edges cut off / art past the perforations?** Borderless prints enlarge the sheet slightly
+  so it bleeds off the paper. Give the frame a **print version** with the margins drawn in
+  (see "Adding a frame design" → print version): guests see the normal frame, the printer gets
+  the print version.
 
 ---
 
@@ -273,7 +302,8 @@ network. One print PC can serve every booth device, or it can run on the same ma
 **Which camera the app opens** (decided at launch):
 1. `--dart-define=CAMERA_NAME=…`, if set: the first camera whose name contains it
    (case-insensitive), e.g. `CAMERA_NAME=Logitech`.
-2. Otherwise **an external camera first** (a USB webcam or HDMI capture dongle).
+2. Otherwise **an external camera first** (a USB webcam or HDMI capture dongle; on iPad:
+   iPadOS 17+, see "Camera notes").
 3. Then the built-in camera (on iPad: the front camera).
 4. **Software cameras (virtual cameras and camera-to-webcam drivers) are skipped** unless they
    are the only cameras, or are named with `CAMERA_NAME`.
@@ -290,6 +320,7 @@ The app opens the camera **once, at launch**, and keeps it for every guest. Turn
 
 Each guest gets a `session_YYYYmmdd_HHMMSS/` folder holding their photos, every printed sheet
 (`final_composite_*.png`, 300 DPI) and the animated `animation_*.gif` of the guest's photos.
+With the mock printer, each sheet it received is also saved there as `mock_print_*.png`.
 
 | Platform | Folder |
 |---|---|
@@ -316,42 +347,53 @@ The app creates `photobooth_themes/` on first start. Inside it, one folder per t
 ```
 photobooth_themes/
   wedding-2027/
-    theme.json        {"name": "Wedding", "colours": {"red": "#1E3A8A", "gold": "#C0C0C0", "pine": "#004400", "background": "#EEF2FF"}}
+    theme.json        {"name": "Wedding", "startLabel": "BEGIN", "colours": {"red": "#1E3A8A", "gold": "#C0C0C0", "background": "#EEF2FF"}}
     background.png    title-screen background (PNG or JPG; 16:9, e.g. 3840×2160)
     background_4x3.png   optional, used on 4:3 screens (iPad)
+    instructions.png  "how it works" picture, centred above START (PNG or JPG, trimmed, any size; ~2× its on-screen size, e.g. 1800 wide)
     frames/           frame images + their .json files (see "Adding a frame design")
     buttons/
-      start.png       exactly 1600×796   START artwork (the app draws the ribbon + label)
+      start.png       any size           replaces the START ribbon (the drawing includes the word; shown within 800×240; drawn as-is: theme colours don't apply)
       timer.png       exactly 474×720    countdown tree (number circle on the lower branches)
-      counter.png     exactly 1089×839   photo counter and print-count box
-      stepper.png     exactly 252×300    − / + buttons (symbol on the ball)
+      counter.png     exactly 1089×839   photo counter and print-count box (built-in: plain badge/box, no art)
+      stepper.png     exactly 252×300    − / + buttons, symbol (built-in: plain red buttons)
     sounds/
-      bells.wav       countdown bells (.mp3 / .m4a also work)
-      shutter.wav     capture sound
+      timer.m4a       countdown sound (.wav / .mp3 also work)
+      shutter.m4a     capture sound
     font.ttf          guest-screen font (.otf also works)
 ```
 
 - **Every file is optional.** Anything missing uses the built-in Christmas look.
-- `"colours"`: `red` (buttons, badges, ribbon, timer circle), `gold` (text, borders,
-  outlines), `pine`, `background` (screen background), as `#RRGGBB`. Hover and pressed shades
+- **Pictures are exported trimmed:** crop every picture (instructions, buttons) to the drawing,
+  with no empty transparent border. The app scales each one to fit its spot and centres it;
+  it never adds or removes padding. An untrimmed picture shows small and off-centre, and its
+  invisible border still catches taps. Backgrounds are the exception: they fill the whole
+  screen (see the sizes above).
+- `"colours"`: `red` (buttons, badges, ribbon, timer circle, keyboard, error text), `gold`
+  (text, borders, outlines, selection rings), `background` (screen background, panels), as
+  `#RRGGBB`. Hover and pressed shades
   are worked out from `red`. Leave a colour out to keep the built-in one.
+- `"startLabel"`: the word on the START ribbon (1–24 characters), e.g. `"BEGIN"` or `"TAP TO
+  START"`; default `START`. With a `buttons/start.png` the picture replaces the ribbon and its
+  word, and `startLabel` is only what screen readers say.
 - **`font.ttf` / `font.otf`** replaces DynaPuff on every guest screen. One file; text is drawn
   bold (from the file's bold weight if it is a variable font, otherwise made bold
   automatically). Text sizes are tuned for DynaPuff, so check that a wider font still fits the
-  START ribbon, the counter house and the selection hint. **The admin screen always uses the
+  START ribbon, the photo counter and the selection hint. **The admin screen always uses the
   system font and the PIN pad the built-in font**, so a strange font never locks you out. A
   broken file means the built-in font plus a warning.
-- **Button images must be exactly the listed size**: transparent PNG, cropped to the drawing.
-  These are the built-in drawings' sizes, so put the parts the app draws on (label, number,
-  symbol) in the same places.
+- **Button images (timer, counter, stepper) must be exactly the listed size**: transparent PNG, cropped to the drawing.
+  The app's layouts are tuned to these sizes, so put the parts it draws on in the expected
+  places: the timer's number circle on the lower branches, the counter's text in the middle
+  (inset 10 % at the sides, 27 % from the top, 24 % from the bottom), the stepper's symbol
+  centred 58 % down.
 - **Frames in a theme need their `.json`.** A frame without one is skipped (never guessed). If
   no frame is usable, the built-in frames are used.
 - A bad file (unreadable, wrong size, broken JSON) never stops the app: that item uses the
   built-in version and a `Theme warning:` line is logged.
 - The admin screen (below) also stores **frame settings** in `theme.json`:
-  `"frames": {"hidden": ["name"], "default": "name", "bleed": {"name": 3}}` (frames switched
-  off, the frame shown first, and pixels each photo grows to cover white window edges). Names
-  are file names without the extension. It can also find a new frame's photo windows and save
+  `"frames": {"hidden": ["name"], "default": "name"}` (frames switched off, and the frame
+  shown first). Names are file names without the extension. It can also find a new frame's photo windows and save
   its `.json`, and copy the built-in look into a new theme folder as a starting point.
 
 ### Admin screen
@@ -377,9 +419,18 @@ the themes).
     shows them numbered in print order, and **Save slots** writes the `.json`. Check that every
     outline covers its window first; choose how many photos the guest picks with − / +.
   - The switch turns a frame on/off for guests; the star makes it the first (preselected) frame.
-  - **Edge bleed** − / + grows every photo by that many pixels so it covers the white edge of
-    its window.
-  - **Slots** shows a frame's windows (bleed included); **Find again** re-detects them.
+  - **Slots** shows a frame's windows as in its `.json`; **Find again** re-detects them.
+  - A thin white edge around the photos means the windows in the `.json` are slightly too
+    small: edit that file's `slots` (grow each window a few pixels), as was done for the
+    built-in OCC frames.
+  - A frame's print version (`Name.print.png`) is listed indented under it, with its own
+    **Find photo windows** / **Slots**.
+- **Guest options** (from the next guest, saved in `photobooth_settings.json`):
+  - **Colour looks:** shows or skips the "Pick your look" screen.
+  - **Hand gestures:** an open palm starts or shortens the countdown. Switching it on the first
+    time loads the hand model (a short busy bar); greyed out on cameras without a frame
+    stream (Windows).
+  - **Auto countdown:** off = each photo starts with an open palm or the **Capture** button.
 - **Admin PIN:** Change PIN (type the new one twice). A red note shows while the built-in PIN
   is still in use.
 - **Close** returns to the START screen. Changes apply from the next guest.
@@ -405,11 +456,11 @@ the built-in PIN (and the built-in theme). 5 wrong PINs in a row lock the PIN pa
 
 | Folder | Contents | Rules |
 |---|---|---|
-| `assets/templates/` | Print frames | **Only frames (and their `.json` files) go here.** Every frame is a 4×6 in sheet at 300 DPI, **1200×1800 or 1800×1200**, PNG or JPG. New designs need a `.json` file: see [Adding a frame design](#adding-a-frame-design). Installed now: the 7 `OCC-Christmas-Strips-*.jpg` strips (4 photos each). The original frames (`photo_frame_horizontal_0N.png` / `photo_frame_vertical_0N.png`, moved out to `~/Downloads/designs/old_templates/`) work without a `.json` if put back. **A 1200×1800 frame without a `.json` loads as the old strip layout without any warning**, so always add one. Any other image here, a frame of the wrong size, or a wrong `.json` stops the app loading frames, with a message naming the file. |
+| `assets/templates/` | Print frames | **Only frames (and their `.json` files) go here.** Every frame is a 4×6 in sheet at 300 DPI, **1200×1800 or 1800×1200**, PNG or JPG. New designs need a `.json` file: see [Adding a frame design](#adding-a-frame-design). Installed now: the 7 `OCC-Christmas-Strips-0N-*.jpg` strips (4 photos each), each with a print version `….print.jpg` + `….print.json` (see [Adding a frame design](#adding-a-frame-design)). The original frames (`photo_frame_horizontal_0N.png` / `photo_frame_vertical_0N.png`, moved out to `~/Downloads/designs/old_templates/`) work without a `.json` if put back. **A 1200×1800 frame without a `.json` loads as the old strip layout without any warning**, so always add one. Any other image here (except a frame's `Name.print.*` print version), a frame of the wrong size, or a wrong `.json` stops the app loading frames, with a message naming the file. |
 | `assets/swatches/` | Frame-picker circles | `swatch_horizontal_0N.png` / `swatch_vertical_0N.png`, **120×120**, square (the app masks them to a circle). The number matches the frame's. A missing swatch falls back to the frame's colour. |
-| `assets/ui/buttons/` | Hand-drawn buttons | `start_trees.png` (START: three pines; the app draws the red START ribbon across the trunks) and `timer_tree.png` (countdown; the app puts the number in a red circle on the lower branches). Transparent PNG, **cropped to the drawing** (an export with empty canvas around it shrinks the art on screen; Claude can trim it). About 2× the on-screen size: START shows ~760 px wide, the timer tree 160 px tall. `gift_button.png` (tried as the regular button, reverted: present but unused), `gingerbread.png` (photo counter and print count, text on the wall), `bauble.png` (− / + of the print count). Originals: `~/Downloads/designs/ui_originals/`. |
-| `assets/ui/` | Screen backgrounds, buttons | **Backgrounds: 16:9**, ideally 3840×2160 (1920×1080 minimum). Screens fill without distortion, so on a 4:3 iPad about 12.5 % is cropped from each side: keep logos and key artwork inside the **central 75 % of the width**. *(The current `background_solid.png` is 1.63:1 and cuts the top logo on 16:9 screens; a 16:9 re-export is pending.)* |
-| `assets/sounds/` | Bells and shutter `.wav` | |
+| `assets/ui/buttons/` | Hand-drawn buttons | `timer_tree.png` (countdown; the app puts the number in a red circle on the lower branches). Transparent PNG, **cropped to the drawing** (an export with empty canvas around it shrinks the art on screen; Claude can trim it). About 2× the on-screen size: the timer tree shows 220 px tall. START is the code-drawn red ribbon (no image; a theme can replace it with `buttons/start.png`). Photo-counter and − / + art come only from theme packs (`buttons/counter.png` 1089×839, `buttons/stepper.png` 252×300). Originals: `~/Downloads/designs/ui_originals/`. |
+| `assets/ui/` | Screen backgrounds, buttons, `instructions.png` (title screen, above START; trimmed to the drawing, 1800 px wide) | **Backgrounds: 16:9**, ideally 3840×2160 (1920×1080 minimum). Screens fill without distortion, so on a 4:3 iPad about 12.5 % is cropped from each side: keep logos and key artwork inside the **central 75 % of the width**. *(The current `background_solid.png` is 1.63:1 and cuts the top logo on 16:9 screens; a 16:9 re-export is pending.)* |
+| `assets/sounds/` | `timer.m4a` (countdown) and `shutter.m4a` | |
 | `assets/fonts/` | DynaPuff | The app's font everywhere (variable font, drawn at weight 700). |
 
 To replace an image, overwrite the file with the same name, then fully restart the app.
@@ -447,6 +498,17 @@ To replace an image, overwrite the file with the same name, then fully restart t
 3. **Copy both files into `assets/templates/` with the same name**, e.g. `occ_strips_01.jpg` +
    `occ_strips_01.json`. Remove frames you don't want offered.
 4. Fully restart the app, pick photos, and check that every photo sits in its window.
+
+**Print version (optional).** For a printer that cuts the edges, export a second file of the
+same frame with the margins built in, named like the frame plus `.print`: `snow.png` →
+**`snow.print.png`** (PNG or JPG), same size. Give it **its own `.json`** (`snow.print.json`;
+slot finder or the admin screen's **Find photo windows**), since its windows are in other
+places. It must take the same number of photos and have the same number of windows, in the
+same order (window 1 = window 1). Guests see `snow`; the printer gets the sheet built on
+`snow.print`. The saved `final_composite_*.png` and the QR download are the screen version.
+A print version is never offered as a frame of its own. If it's missing its JSON or doesn't
+match, the frame is left out (with a warning naming both files) rather than printed cut off.
+In the admin's Frames list it appears indented under its frame.
 
 On the selection screen the hint follows the frames: with only 4-photo frames it reads
 "Select the print order of the 4 photos" (the order of the taps is the print order). New frames

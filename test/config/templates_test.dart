@@ -70,8 +70,9 @@ void main() {
   });
 
   group('TemplateCatalog.load (installed frames)', () {
-    // The OCC Christmas strips: 7 JPGs, each with a JSON from
-    // tool/find_slots. Update these numbers when frames are swapped.
+    // The OCC Christmas strips: 7 JPGs, each with a JSON and a print version
+    // (`<name>.print.jpg` + its own JSON). Update these numbers when frames
+    // are swapped.
     late TemplateCatalog catalog;
     late Set<String> assets;
     setUpAll(() async {
@@ -87,7 +88,7 @@ void main() {
       expect(paths, [...paths]..sort());
       expect(
         paths.first,
-        contains('OCC-Christmas-Strips-1-'),
+        contains('OCC-Christmas-Strips-01-'),
         reason: 'default',
       );
     });
@@ -102,6 +103,18 @@ void main() {
         expect(t.slots.length, 8, reason: t.asset);
         expect(t.layout.previewFull, isTrue, reason: t.asset);
         expect(t.swatchAsset, isNull, reason: t.asset);
+      }
+    });
+
+    test('every frame has a matching print version', () {
+      for (final t in catalog.templates) {
+        final print = t.printVersion;
+        expect(print, isNotNull, reason: t.asset);
+        expect(print!.name, '${t.name}.print');
+        expect(print.layout.size, t.layout.size, reason: print.asset);
+        expect(print.layout.photosToSelect, 4, reason: print.asset);
+        expect(print.slots.length, t.slots.length, reason: print.asset);
+        expect(print.slots, isNot(t.slots), reason: 'its own windows');
       }
     });
 
@@ -284,6 +297,152 @@ void main() {
         'assets/templates/a.png': portrait,
         'assets/templates/a.json': sidecar(preview: 'quarter'),
       }, '"preview" must be "full" or "half"');
+    });
+  });
+
+  group('print versions (Name.print.png)', () {
+    late List<int> portrait;
+    late List<int> landscape;
+    setUpAll(() {
+      portrait = frameImage(1200, 1800);
+      landscape = frameImage(1800, 1200);
+    });
+
+    const printSlots = [
+      [60, 100, 480, 310],
+      [60, 460, 480, 310],
+      [60, 820, 480, 310],
+      [60, 1180, 480, 310],
+      [660, 100, 480, 310],
+      [660, 460, 480, 310],
+      [660, 820, 480, 310],
+      [660, 1180, 480, 310],
+    ];
+
+    FakeBundle bundle(Map<String, Object> files) => FakeBundle({
+      for (final MapEntry(:key, :value) in files.entries)
+        'assets/templates/$key': value is String
+            ? utf8.encode(value)
+            : value as List<int>,
+    });
+
+    Future<TemplateCatalog> load(Map<String, Object> files) =>
+        TemplateCatalog.load(bundle(files));
+
+    Future<(TemplateCatalog, Map<String, String>)> loadSkipping(
+      Map<String, Object> files,
+    ) async {
+      final skipped = <String, String>{};
+      final catalog = await TemplateCatalog.loadFrom(
+        BundleFrameFiles(bundle(files)),
+        requireJson: true,
+        onSkip: (path, problem) => skipped[path.split('/').last] = problem,
+      );
+      return (catalog, skipped);
+    }
+
+    test('linked to its frame, never offered on its own', () async {
+      final catalog = await load({
+        'snow.png': portrait,
+        'snow.json': sidecar(),
+        'snow.print.png': portrait,
+        'snow.print.json': sidecar(slots: printSlots),
+        'tree.png': portrait,
+        'tree.json': sidecar(),
+      });
+      expect(catalog.templates.map((t) => t.name), ['snow', 'tree']);
+      final snow = catalog.templates.first;
+      expect(snow.printVersion!.asset, 'assets/templates/snow.print.png');
+      expect(identical(snow.forPrint, snow.printVersion), isTrue);
+      expect(snow.slots.first, const PhotoSlot(40, 80, 500, 330));
+      expect(snow.forPrint.slots.first, const PhotoSlot(60, 100, 480, 310));
+      final tree = catalog.templates.last;
+      expect(tree.printVersion, isNull);
+      expect(identical(tree.forPrint, tree), isTrue);
+    });
+
+    test('any image type, mixed', () async {
+      final catalog = await load({
+        'snow.png': portrait,
+        'snow.json': sidecar(),
+        'snow.print.jpg': frameImage(1200, 1800, jpg: true),
+        'snow.print.json': sidecar(slots: printSlots),
+      });
+      expect(
+        catalog.templates.single.printVersion!.asset,
+        'assets/templates/snow.print.jpg',
+      );
+    });
+
+    final broken = <String, Map<String, Object> Function()>{
+      'no frame for it': () => {
+        'snow.print.png': portrait,
+        'snow.print.json': sidecar(),
+      },
+      'a different size': () => {
+        'snow.png': portrait,
+        'snow.json': sidecar(),
+        'snow.print.png': landscape,
+        'snow.print.json': sidecar(
+          slots: [
+            [40, 40, 840, 540],
+            [40, 620, 840, 540],
+            [920, 40, 840, 540],
+            [920, 620, 840, 540],
+            [40, 40, 100, 100],
+            [40, 40, 100, 100],
+            [40, 40, 100, 100],
+            [40, 40, 100, 100],
+          ],
+        ),
+      },
+      'a different photo count': () => {
+        'snow.png': portrait,
+        'snow.json': sidecar(),
+        'snow.print.png': portrait,
+        'snow.print.json': sidecar(photos: 2, slots: printSlots),
+      },
+      'a different number of windows': () => {
+        'snow.png': portrait,
+        'snow.json': sidecar(),
+        'snow.print.png': portrait,
+        'snow.print.json': sidecar(slots: printSlots.take(4).toList()),
+      },
+      'no JSON for the print version': () => {
+        'snow.png': portrait,
+        'snow.json': sidecar(),
+        'snow.print.png': portrait,
+      },
+    };
+
+    for (final MapEntry(key: what, value: files) in broken.entries) {
+      test('$what: throws, or skips the frame when reporting', () async {
+        await expectLater(load(files()), throwsStateError);
+        final (catalog, skipped) = await loadSkipping(files());
+        expect(catalog.templates, isEmpty, reason: 'never print cut-off art');
+        expect(skipped.keys, contains('snow.print.png'));
+        expect(skipped['snow.print.png'], contains('snow.print'));
+      });
+    }
+
+    test('a print version problem names both files', () async {
+      final (_, skipped) = await loadSkipping({
+        'snow.png': portrait,
+        'snow.json': sidecar(),
+        'snow.print.png': portrait,
+        'snow.print.json': sidecar(photos: 2, slots: printSlots),
+      });
+      expect(skipped['snow.png'], contains('snow.png'));
+      expect(skipped['snow.png'], contains('snow.print.png'));
+    });
+
+    test('isPrintVersion / screenName', () {
+      expect(TemplateCatalog.isPrintVersion('a/Snow.print.png'), isTrue);
+      expect(TemplateCatalog.isPrintVersion('a/Snow.PRINT.jpg'), isTrue);
+      expect(TemplateCatalog.isPrintVersion('a/Snow.png'), isFalse);
+      expect(TemplateCatalog.isPrintVersion('a/blueprint.png'), isFalse);
+      expect(TemplateCatalog.screenName('a/Snow.print.png'), 'Snow');
+      expect(TemplateCatalog.screenName('a/Snow.png'), 'Snow');
     });
   });
 }

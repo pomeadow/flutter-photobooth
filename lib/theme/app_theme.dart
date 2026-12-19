@@ -15,7 +15,7 @@ class AppFonts {
   static const List<String> fallback = [];
 }
 
-/// The "three trees" palette: red, gold and pine green, chosen in OKLCH
+/// The "three trees" palette: red and gold, chosen in OKLCH
 /// (`oklch(L C h)`, as in CSS). The values stay `const` hex so widgets can
 /// use them in const constructors; `test/theme/app_theme_test.dart` checks
 /// each one against its OKLCH source with [oklch] (`lib/theme/oklch.dart`).
@@ -38,9 +38,6 @@ class AppColors {
 
   /// Gold — text on red, borders, selection outlines. oklch(0.8 0.11 85).
   static const Color gold = Color(0xFFDEB866);
-
-  /// Pine green, from the tree artwork. oklch(0.42 0.1 155).
-  static const Color pine = Color(0xFF095C34);
 
   /// Warm white screen background. oklch(0.985 0.008 80).
   static const Color background = Color(0xFFFDFAF4);
@@ -87,9 +84,9 @@ class AppText {
     color: Colors.white,
   );
 
-  /// Text written on the gingerbread house (photo counter, print count):
-  /// cream with a dark brown outline, so it reads over the windows and icing.
-  static TextStyle onGingerbread(double fontSize) => _display.copyWith(
+  /// Text written on a theme's counter art (photo counter, print count):
+  /// cream with a dark brown outline, so it reads over busy artwork.
+  static TextStyle onArt(double fontSize) => _display.copyWith(
     fontSize: fontSize,
     color: const Color(0xFFFFF6E5),
     shadows: [

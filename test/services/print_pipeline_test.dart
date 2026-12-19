@@ -49,6 +49,7 @@ void main() {
         composer: composer,
         session: session,
         printer: printer,
+        name: 'Ann Tan',
       );
       sheet.dispose();
 
@@ -59,11 +60,67 @@ void main() {
       // pHYs = 11811 px/m (300 DPI).
       expect(ByteData.sublistView(png).getUint32(41), 11811);
       expect(printer.jobs.single.copies, 3);
+      expect(printer.names, ['Ann Tan']);
+      // No print version: the printer gets exactly the saved file.
+      expect(printer.pngs.single, png);
 
       // Decodes fine (it's what gets printed).
       final codec = await ui.instantiateImageCodec(png);
       expect((await codec.getNextFrame()).image.width, 1800);
       composer.clearCache();
+    },
+  );
+
+  test(
+    'print version: printed, while the saved file is the screen sheet',
+    () async {
+      final root = await Directory.systemTemp.createTemp('pipeline_');
+      addTearDown(() => root.delete(recursive: true));
+      final session = SessionService(root: root);
+      final composer = CompositeService(bundle: legacyFrameBundle());
+      final printer = MockPrinterService();
+      await session.createSession();
+
+      ui.Image solid(ui.Color colour) {
+        final recorder = ui.PictureRecorder();
+        ui.Canvas(recorder).drawRect(
+          const ui.Rect.fromLTWH(0, 0, 1200, 1800),
+          ui.Paint()..color = colour,
+        );
+        final picture = recorder.endRecording();
+        final image = picture.toImageSync(1200, 1800);
+        picture.dispose();
+        return image;
+      }
+
+      final screen = solid(const ui.Color(0xFFFF0000));
+      final print = solid(const ui.Color(0xFF0000FF));
+      final file = await saveAndPrint(
+        sheet: screen,
+        printSheet: print,
+        prints: 1,
+        composer: composer,
+        session: session,
+        printer: printer,
+      );
+      screen.dispose();
+      print.dispose();
+
+      Future<List<int>> firstPixel(Uint8List png) async {
+        final image = (await (await ui.instantiateImageCodec(
+          png,
+        )).getNextFrame()).image;
+        final data = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        image.dispose();
+        return [data.getUint8(0), data.getUint8(1), data.getUint8(2)];
+      }
+
+      expect(await firstPixel(await file.readAsBytes()), [255, 0, 0]);
+      final printed = printer.pngs.single;
+      expect(await firstPixel(printed), [0, 0, 255]);
+      expect(ByteData.sublistView(printed).getUint32(41), 11811); // 300 DPI
     },
   );
 }

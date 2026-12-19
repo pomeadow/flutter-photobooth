@@ -38,7 +38,7 @@ void main() {
         'colours': {'red': '#1E3A8A'},
       }),
     );
-    File(p.join(blue.path, 'sounds', 'bells.wav'))
+    File(p.join(blue.path, 'sounds', 'timer.wav'))
       ..parent.createSync()
       ..writeAsBytesSync([1]);
     themes = ThemeLibrary(
@@ -87,8 +87,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  // The app's palette: the outermost scope (the admin screen nests its own,
+  // fixed one).
   AppPalette palette(WidgetTester tester) =>
-      AppPalette.of(tester.element(find.byType(Scaffold).first));
+      tester.widget<PaletteScope>(find.byType(PaletteScope).first).palette;
 
   testWidgets('corner → PIN → admin → switch theme → close', (tester) async {
     await pumpApp(tester);
@@ -110,8 +112,13 @@ void main() {
     await pumpUntil(tester, find.text('In use: Blue'));
     expect(settings.activeTheme, 'blue');
     expect(palette(tester).red, const Color(0xFF1E3A8A));
-    await sounds.playBells();
-    expect(soundLog, ['bells.wav play'], reason: "the pack's bells");
+    expect(
+      AppPalette.of(tester.element(find.byType(Scaffold).first)).red,
+      AppPalette.christmas.red,
+      reason: 'the admin screen keeps the built-in colours',
+    );
+    await sounds.playTimer();
+    expect(soundLog, ['timer.wav play'], reason: "the pack's bells");
 
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();

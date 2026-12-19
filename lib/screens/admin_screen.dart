@@ -34,8 +34,10 @@ Future<bool> askAdminPin(BuildContext context, SettingsService settings) =>
 /// `theme.json` and frame JSON files); [onApply] puts a (re)loaded theme into
 /// use, so guests get it from the next START.
 ///
-/// It uses the system font whatever the theme's font (a [Theme] above the
-/// whole screen, so its dialogs and `Theme.of` lookups get it too).
+/// It always looks the same whatever theme is in use: the built-in colours
+/// ([AppPalette.christmas]) and the system font, so a pack can never make
+/// the settings hard to read. Both sit above the whole screen (a
+/// [PaletteScope] and a [Theme]), so its dialogs get them too.
 class AdminScreen extends StatelessWidget {
   const AdminScreen({
     super.key,
@@ -45,6 +47,8 @@ class AdminScreen extends StatelessWidget {
     required this.onApply,
     required this.onClose,
     this.onOpenFolder,
+    this.gesturesAvailable = true,
+    this.loadGestures,
     this.detect = detectSlots,
     this.imageFor = _fileImage,
   });
@@ -63,6 +67,14 @@ class AdminScreen extends StatelessWidget {
   /// use the Files app).
   final Future<void> Function(Directory folder)? onOpenFolder;
 
+  /// Whether this camera can do hand gestures (it streams frames; not on
+  /// Windows). False shows the switch off and disabled.
+  final bool gesturesAvailable;
+
+  /// Loads the hand model when "Hand gestures" is switched on (it isn't
+  /// loaded while off); false if it couldn't be. Null = nothing to load.
+  final Future<bool> Function()? loadGestures;
+
   /// Finds a frame's photo windows (seam for tests).
   final Future<DetectedSlots?> Function(Uint8List bytes) detect;
 
@@ -73,9 +85,12 @@ class AdminScreen extends StatelessWidget {
   static ImageProvider _fileImage(String path) => FileImage(File(path));
 
   @override
-  Widget build(BuildContext context) => Theme(
-    data: AppPalette.of(context).systemFontTheme,
-    child: _AdminBody(screen: this),
+  Widget build(BuildContext context) => PaletteScope(
+    palette: AppPalette.christmas,
+    child: Theme(
+      data: AppPalette.christmas.systemFontTheme,
+      child: _AdminBody(screen: this),
+    ),
   );
 }
 
@@ -200,24 +215,20 @@ class _AdminScreenState extends State<_AdminBody> {
     });
   }
 
-  Future<void> _setFrame(
-    PackFrame frame, {
-    bool? on,
-    bool? isDefault,
-    int? bleed,
-  }) => _run('Saving…', () async {
-    final id = _theme.id!;
-    final options = await widget.screen.library.frameOptions(id);
-    await widget.screen.library.saveFrameOptions(
-      id,
-      options.withFrame(frame.name, on: on, isDefault: isDefault, bleed: bleed),
-    );
-    final theme = await widget.screen.library.load(id);
-    await widget.screen.onApply(theme);
-    if (!mounted) return;
-    setState(() => _theme = theme);
-    await _refresh();
-  });
+  Future<void> _setFrame(PackFrame frame, {bool? on, bool? isDefault}) =>
+      _run('Saving…', () async {
+        final id = _theme.id!;
+        final options = await widget.screen.library.frameOptions(id);
+        await widget.screen.library.saveFrameOptions(
+          id,
+          options.withFrame(frame.name, on: on, isDefault: isDefault),
+        );
+        final theme = await widget.screen.library.load(id);
+        await widget.screen.onApply(theme);
+        if (!mounted) return;
+        setState(() => _theme = theme);
+        await _refresh();
+      });
 
   /// Shows [frame]'s slots (detected if it has no JSON, or when [findAgain])
   /// and saves them if the admin confirms.
@@ -262,7 +273,7 @@ class _AdminScreenState extends State<_AdminBody> {
             : template!.layout.size,
         slots: found != null
             ? [for (final s in found.slots) PhotoSlot(s[0], s[1], s[2], s[3])]
-            : template!.layout.withBleed(frame.bleed).slots,
+            : template!.slots,
         photos: found?.photos ?? template!.layout.photosToSelect,
         detected: found != null,
       ),
@@ -330,6 +341,7 @@ class _AdminScreenState extends State<_AdminBody> {
                   _banner(_error!, palette.red, key: const Key('admin-error')),
                 _themeSection(palette),
                 if (_theme.id != null) _framesSection(palette),
+                _guestSection(),
                 _pinSection(),
               ],
             ),
@@ -480,12 +492,19 @@ class _AdminScreenState extends State<_AdminBody> {
     final usable = f.template != null;
     final status = !usable
         ? (f.hasJson ? f.problem ?? 'Not usable' : 'Photo windows not set yet')
+        : f.isPrintVersion
+        ? 'Printed instead of ${f.printOf}'
         : f.on
         ? (f.isDefault ? 'Offered · first choice' : 'Offered')
         : 'Switched off';
     return Padding(
       key: Key('frame-${f.name}'),
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      // A print version sits indented under its frame.
+      padding: EdgeInsets.only(
+        top: 8,
+        bottom: 8,
+        left: f.isPrintVersion ? 40 : 0,
+      ),
       child: Row(
         children: [
           SizedBox(
@@ -504,6 +523,11 @@ class _AdminScreenState extends State<_AdminBody> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(p.basename(f.path)),
+                if (f.isPrintVersion)
+                  Text(
+                    'Print version of ${f.printOf}',
+                    key: Key('print-of-${f.name}'),
+                  ),
                 Text(
                   status,
                   style: TextStyle(
@@ -513,29 +537,9 @@ class _AdminScreenState extends State<_AdminBody> {
               ],
             ),
           ),
-          if (usable) ...[
-            Tooltip(
-              message: 'Edge bleed: grow every photo by this many pixels',
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Less bleed',
-                    onPressed: f.bleed > 0
-                        ? () => _setFrame(f, bleed: f.bleed - 1)
-                        : null,
-                    icon: const Icon(Icons.remove),
-                  ),
-                  Text('${f.bleed} px', key: Key('bleed-${f.name}')),
-                  IconButton(
-                    tooltip: 'More bleed',
-                    onPressed: f.bleed < 20
-                        ? () => _setFrame(f, bleed: f.bleed + 1)
-                        : null,
-                    icon: const Icon(Icons.add),
-                  ),
-                ],
-              ),
-            ),
+          if (usable && f.isPrintVersion)
+            TextButton(onPressed: () => _slots(f), child: const Text('Slots'))
+          else if (usable) ...[
             IconButton(
               tooltip: f.isDefault ? 'First choice' : 'Make first choice',
               onPressed: () => _setFrame(f, isDefault: !f.isDefault),
@@ -560,6 +564,59 @@ class _AdminScreenState extends State<_AdminBody> {
       ),
     );
   }
+
+  Widget _guestSection() => _section('Guest options', [
+    SwitchListTile(
+      key: const Key('filters-switch'),
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Colour looks'),
+      subtitle: const Text(
+        'Guests pick a look (Film, Black & White, …) after the photos. '
+        'Applies from the next guest.',
+      ),
+      value: widget.screen.settings.filtersEnabled,
+      onChanged: (on) =>
+          _run('Saving…', () => widget.screen.settings.setFiltersEnabled(on)),
+    ),
+    SwitchListTile(
+      key: const Key('gestures-switch'),
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Hand gestures'),
+      subtitle: Text(
+        widget.screen.gesturesAvailable
+            ? 'An open palm held for a second starts a 2 s countdown or '
+                  'shortens a longer one. Applies from the next guest.'
+            : "This camera can't be used for hand gestures.",
+      ),
+      value:
+          widget.screen.gesturesAvailable &&
+          widget.screen.settings.gesturesEnabled,
+      onChanged: widget.screen.gesturesAvailable ? _setGestures : null,
+    ),
+    SwitchListTile(
+      key: const Key('auto-countdown-switch'),
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Auto countdown'),
+      subtitle: const Text(
+        'Off: nothing counts down by itself; each photo starts with an open '
+        'palm or the Capture button. Applies from the next guest.',
+      ),
+      value: widget.screen.settings.autoCountdown,
+      onChanged: (on) =>
+          _run('Saving…', () => widget.screen.settings.setAutoCountdown(on)),
+    ),
+  ]);
+
+  Future<void> _setGestures(bool on) =>
+      _run(on ? 'Loading the hand model…' : 'Saving…', () async {
+        final load = widget.screen.loadGestures;
+        if (on && load != null && !await load()) {
+          throw StateError(
+            "The hand model couldn't be loaded; hand gestures stay off.",
+          );
+        }
+        await widget.screen.settings.setGesturesEnabled(on);
+      });
 
   Widget _pinSection() => _section('Admin PIN', [
     if (widget.screen.settings.usingDefaultPin)
@@ -640,8 +697,8 @@ class _SlotChoice {
 
 /// A frame with its photo windows outlined and numbered in print order.
 /// [detected]: the slots were just found; Save writes them with the chosen
-/// photo count. Otherwise the frame's current slots are shown (bleed
-/// included) with "Find again".
+/// photo count. Otherwise the frame's current slots (as in its JSON) are
+/// shown with "Find again".
 class _SlotDialog extends StatefulWidget {
   const _SlotDialog({
     required this.name,

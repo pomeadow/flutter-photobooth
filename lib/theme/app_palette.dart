@@ -8,8 +8,8 @@ import 'oklch.dart';
 /// palette ([AppColors]); a pack's `theme.json` makes another one with
 /// [AppPalette.fromBase].
 ///
-/// Only these four colours are themeable. White flash, the disabled fill
-/// and the gingerbread text stay fixed in [AppColors] / [AppText].
+/// Only these three colours are themeable. White flash, the disabled fill
+/// and the text on counter art stay fixed in [AppColors] / [AppText].
 @immutable
 class AppPalette {
   const AppPalette({
@@ -17,24 +17,21 @@ class AppPalette {
     required this.redHover,
     required this.redPressed,
     required this.gold,
-    required this.pine,
     required this.background,
     this.fontFamily,
   });
 
-  /// A palette from its four base colours. Hover and pressed shades move only
+  /// A palette from its three base colours. Hover and pressed shades move only
   /// OKLCH lightness (+0.06 / −0.07), as the step 24 shades do.
   factory AppPalette.fromBase({
     required Color red,
     required Color gold,
-    required Color pine,
     required Color background,
   }) => AppPalette(
     red: red,
     redHover: shade(red, hoverLightness),
     redPressed: shade(red, pressedLightness),
     gold: gold,
-    pine: pine,
     background: background,
   );
 
@@ -44,7 +41,6 @@ class AppPalette {
     redHover: AppColors.redHover,
     redPressed: AppColors.redPressed,
     gold: AppColors.gold,
-    pine: AppColors.pine,
     background: AppColors.background,
   );
 
@@ -65,9 +61,6 @@ class AppPalette {
   /// Text on red, borders, selection outlines, spinners.
   final Color gold;
 
-  /// Pine green (from the tree artwork).
-  final Color pine;
-
   /// Screen background.
   final Color background;
 
@@ -84,7 +77,6 @@ class AppPalette {
     redHover: redHover,
     redPressed: redPressed,
     gold: gold,
-    pine: pine,
     background: background,
     fontFamily: family,
   );
@@ -127,29 +119,21 @@ class AppPalette {
       other.redHover == redHover &&
       other.redPressed == redPressed &&
       other.gold == gold &&
-      other.pine == pine &&
       other.background == background &&
       other.fontFamily == fontFamily;
 
   @override
-  int get hashCode => Object.hash(
-    red,
-    redHover,
-    redPressed,
-    gold,
-    pine,
-    background,
-    fontFamily,
-  );
+  int get hashCode =>
+      Object.hash(red, redHover, redPressed, gold, background, fontFamily);
 
   @override
   String toString() =>
-      'AppPalette(red: $red, gold: $gold, pine: $pine, '
+      'AppPalette(red: $red, gold: $gold, '
       'background: $background, font: $font)';
 }
 
 /// The [AppText] styles in a palette's font, the gold ones recoloured.
-/// Sizes come from [AppText]; the stepper glyphs and gingerbread text keep
+/// Sizes come from [AppText]; the stepper glyphs and the text on art keep
 /// their own colours.
 class AppPaletteText {
   AppPaletteText._(Color colour, String font)
@@ -175,18 +159,25 @@ class AppPaletteText {
   final TextStyle stepperValue;
   final TextStyle stepperButton;
 
-  /// [AppText.onGingerbread] in this font.
-  TextStyle onGingerbread(double fontSize) =>
-      AppText.onGingerbread(fontSize).copyWith(fontFamily: _font);
+  /// [AppText.onArt] in this font.
+  TextStyle onArt(double fontSize) =>
+      AppText.onArt(fontSize).copyWith(fontFamily: _font);
 }
 
 /// Provides an [AppPalette] to everything below it. The app shell puts one
 /// above `MaterialApp`; switching theme replaces it and every widget that
 /// read [AppPalette.of] rebuilds.
-class PaletteScope extends InheritedWidget {
+///
+/// An [InheritedTheme], so dialogs opened below a nested scope (the admin
+/// screen's fixed colours) keep that scope's palette.
+class PaletteScope extends InheritedTheme {
   const PaletteScope({super.key, required this.palette, required super.child});
 
   final AppPalette palette;
+
+  @override
+  Widget wrap(BuildContext context, Widget child) =>
+      PaletteScope(palette: palette, child: child);
 
   @override
   bool updateShouldNotify(PaletteScope oldWidget) =>

@@ -40,7 +40,6 @@ void main() {
     expect(AppColors.redHover, sameColour(oklch(0.54, 0.15, 22)));
     expect(AppColors.redPressed, sameColour(oklch(0.41, 0.15, 22)));
     expect(AppColors.gold, sameColour(oklch(0.8, 0.11, 85)));
-    expect(AppColors.pine, sameColour(oklch(0.42, 0.1, 155)));
     expect(AppColors.background, sameColour(oklch(0.985, 0.008, 80)));
   });
 }

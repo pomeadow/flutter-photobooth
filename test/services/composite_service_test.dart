@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
+import 'package:flutter_photobooth/config/photo_filters.dart';
 import 'package:flutter_photobooth/config/templates.dart';
 import 'package:flutter_photobooth/services/composite_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -256,6 +257,94 @@ void main() {
     expect('pHYs'.allMatches(text).length, 1);
     expect(ByteData.sublistView(twice).getUint32(41), 11811);
     image.dispose();
+  });
+
+  group('colour looks (step 27)', () {
+    bool grey(Color c) => (c.r - c.g).abs() < 0.02 && (c.g - c.b).abs() < 0.02;
+
+    test('B&W greys the photos and leaves the frame alone', () async {
+      final template = first(FrameLayout.grid2x2);
+      final paths = [
+        await photo('bw_red', const Size(600, 400), [red]),
+        await photo('bw_blue', const Size(600, 400), [blue]),
+      ];
+      final plain = await service.compose(template, paths);
+      final filtered = await service.compose(
+        template,
+        paths,
+        filters: {for (final p in paths) p: PhotoFilter.blackAndWhite},
+      );
+      final a = await pixels(plain), b = await pixels(filtered);
+      for (final s in template.slots) {
+        expect(grey(centreOf(b, s)), isTrue, reason: '$s');
+      }
+      expect(b(10, 10), a(10, 10), reason: 'frame pixel unchanged');
+      plain.dispose();
+      filtered.dispose();
+    });
+
+    test('the map is per photo; missing photos stay unchanged', () async {
+      final template = first(FrameLayout.grid2x2);
+      final paths = [
+        await photo('pp_red', const Size(600, 400), [red]),
+        await photo('pp_blue', const Size(600, 400), [blue]),
+      ];
+      final image = await service.compose(
+        template,
+        paths,
+        filters: {paths.first: PhotoFilter.blackAndWhite},
+      );
+      final px = await pixels(image);
+      final centres = template.slots.map((s) => centreOf(px, s)).toList();
+      expect(grey(centres[0]) && grey(centres[2]), isTrue);
+      expect([centres[1], centres[3]], [blue, blue]);
+      image.dispose();
+    });
+
+    test('Film adds grain to the photos only', () async {
+      final template = first(FrameLayout.grid2x2);
+      final paths = [
+        await photo('g_red', const Size(600, 400), [red]),
+        await photo('g_blue', const Size(600, 400), [blue]),
+      ];
+      final plain = await service.compose(template, paths);
+      final film = await service.compose(
+        template,
+        paths,
+        filters: {for (final p in paths) p: PhotoFilter.film},
+      );
+      final a = await pixels(plain), b = await pixels(film);
+      final s = template.slots.first;
+      // A solid photo becomes speckled: many different values in a row.
+      final row = {
+        for (var x = s.x + 10; x < s.x + 110; x++)
+          b(x, s.y + s.height ~/ 2).toARGB32(),
+      };
+      // (A plain solid photo has 1; Film's grain gives ~16 at strength 0.2.)
+      expect(row.length, greaterThan(8), reason: 'grain');
+      expect(b(10, 10), a(10, 10), reason: 'frame pixel unchanged');
+      plain.dispose();
+      film.dispose();
+    });
+
+    test('Original and an empty map give the same pixels', () async {
+      final template = first(FrameLayout.grid2x2);
+      final paths = [
+        await photo('o_red', const Size(600, 400), [red]),
+        await photo('o_blue', const Size(600, 400), [blue]),
+      ];
+      final plain = await service.compose(template, paths);
+      final original = await service.compose(
+        template,
+        paths,
+        filters: {for (final p in paths) p: PhotoFilter.original},
+      );
+      final a = await plain.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final b = await original.toByteData(format: ui.ImageByteFormat.rawRgba);
+      expect(b!.buffer.asUint8List(), a!.buffer.asUint8List());
+      plain.dispose();
+      original.dispose();
+    });
   });
 
   test('empty photo list is rejected', () {

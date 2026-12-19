@@ -69,8 +69,60 @@ void main() {
 
   test('MockPrinterService records copies', () async {
     final mock = MockPrinterService();
-    await mock.printSheet(fakePng(1800, 1200), prints: 4);
+    await mock.printSheet(fakePng(1800, 1200), prints: 4, name: 'Ann');
     expect(mock.jobs.single.copies, 4);
+    expect(mock.names, ['Ann']);
+  });
+
+  group('MockPrinterService saving', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('mock_print_'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    test(
+      'saves each sheet as mock_print_<time>.png, never overwriting',
+      () async {
+        final mock = MockPrinterService(saveInto: () => dir);
+        final png = fakePng(1200, 1800);
+        await mock.printSheet(
+          png,
+          prints: 1,
+          jobName: 'final_composite_20261218_101500',
+        );
+        await mock.printSheet(
+          png,
+          prints: 1,
+          jobName: 'final_composite_20261218_101500',
+        );
+        final names =
+            dir.listSync().map((f) => f.uri.pathSegments.last).toList()..sort();
+        expect(names, [
+          'mock_print_20261218_101500.png',
+          'mock_print_20261218_101500_2.png',
+        ]);
+        expect(
+          File('${dir.path}/mock_print_20261218_101500.png').readAsBytesSync(),
+          png,
+        );
+      },
+    );
+
+    test(
+      'no folder (no session) → nothing saved, the print still works',
+      () async {
+        final mock = MockPrinterService(saveInto: () => null);
+        await mock.printSheet(fakePng(1200, 1800), prints: 1);
+        expect(mock.jobs, hasLength(1));
+      },
+    );
+
+    test('a failed save never fails the print', () async {
+      final gone = Directory('${dir.path}/missing');
+      final mock = MockPrinterService(saveInto: () => gone);
+      final result = await mock.printSheet(fakePng(1200, 1800), prints: 2);
+      expect(result.copies, 2);
+      expect(gone.existsSync(), isFalse);
+    });
   });
 
   group('NetworkPrinterService (real local HTTP server)', () {
@@ -141,6 +193,22 @@ void main() {
         expect(result.serverReply, 'queued');
       },
     );
+
+    test('the guest name goes in a "name" field (UTF-8, one line)', () async {
+      await NetworkPrinterService(server: base())
+          .printSheet(fakePng(10, 10), prints: 1, name: 'Zoë\nO\'Neil ');
+      final req = received.single;
+      final form = parseForm(req.body, req.boundary!);
+      expect(form.keys, unorderedEquals(['file', 'copies', 'name']));
+      expect(utf8.decode(form['name']!.value), "Zoë O'Neil");
+    });
+
+    test('an empty name is left out', () async {
+      await NetworkPrinterService(server: base())
+          .printSheet(fakePng(10, 10), prints: 1, name: '  ');
+      final form = parseForm(received.single.body, received.single.boundary!);
+      expect(form.keys, unorderedEquals(['file', 'copies']));
+    });
 
     test(
       'server URL with a path / trailing slash still hits …/print',

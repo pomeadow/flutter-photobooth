@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
+import 'package:flutter_photobooth/config/photo_filters.dart';
 import 'package:flutter_photobooth/services/gif_service.dart';
 import 'package:flutter_photobooth/services/session_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -136,6 +137,31 @@ void main() {
       }
     },
   );
+
+  test('a colour look is applied to every frame', () async {
+    final paths = [await photo('f1', red), await photo('f2', blue)];
+    final gif = img.decodeGif(
+      await gifs.create(paths, filter: PhotoFilter.blackAndWhite),
+    )!;
+    for (final f in gif.frames) {
+      final px = f.getPixel(f.width ~/ 2, f.height ~/ 2);
+      expect((px.r - px.g).abs(), lessThan(8));
+      expect((px.g - px.b).abs(), lessThan(8));
+    }
+  });
+
+  test('Film grain: speckled frames, different in each frame', () async {
+    final paths = [await photo('g1', red), await photo('g2', red)];
+    final gif = img.decodeGif(
+      await gifs.create(paths, filter: PhotoFilter.film),
+    )!;
+    List<int> row(img.Image f) => [
+      for (var x = 100; x < 200; x++) f.getPixel(x, f.height ~/ 2).r.toInt(),
+    ];
+    final first = row(gif.frames[0]), second = row(gif.frames[1]);
+    expect(first.toSet().length, greaterThan(5), reason: 'grain');
+    expect(first, isNot(second), reason: 'a new seed per frame');
+  });
 
   test('empty list is rejected', () {
     expect(() => gifs.create([]), throwsArgumentError);

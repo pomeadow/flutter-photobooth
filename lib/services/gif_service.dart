@@ -7,6 +7,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/painting.dart';
 import 'package:image/image.dart' as img;
 
+import '../config/film_grain.dart';
+import '../config/photo_filters.dart';
 import 'composite_service.dart';
 
 /// How the animated GIF is made.
@@ -45,11 +47,13 @@ class GifOptions {
 class GifService {
   const GifService();
 
-  /// Encodes [photoPaths] as an animated GIF. Throws [ArgumentError] for an
-  /// empty list.
+  /// Encodes [photoPaths] as an animated GIF, every frame through [filter]
+  /// (step 27; the print's colour look). Throws [ArgumentError] for an empty
+  /// list.
   Future<Uint8List> create(
     List<String> photoPaths, {
     GifOptions options = const GifOptions(),
+    PhotoFilter filter = PhotoFilter.original,
   }) async {
     if (photoPaths.isEmpty) {
       throw ArgumentError.value(photoPaths, 'photoPaths', 'must not be empty');
@@ -64,7 +68,8 @@ class GifService {
     );
 
     final frames = <Uint8List>[
-      for (final path in photoPaths) await _frameRgba(path, width, height),
+      for (final (i, path) in photoPaths.indexed)
+        await _frameRgba(path, width, height, filter, seed: i),
     ];
 
     final order = [
@@ -156,7 +161,9 @@ class GifService {
     String path,
     int width,
     int height,
-  ) async {
+    PhotoFilter filter, {
+    int seed = 0,
+  }) async {
     final buffer = await ui.ImmutableBuffer.fromUint8List(
       await File(path).readAsBytes(),
     );
@@ -176,15 +183,21 @@ class GifService {
 
     try {
       final recorder = ui.PictureRecorder();
-      Canvas(recorder).drawImageRect(
+      final canvas = Canvas(recorder);
+      final rect = Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+      canvas.drawImageRect(
         photo,
         CompositeService.coverCrop(
           Size(photo.width.toDouble(), photo.height.toDouble()),
           Size(width.toDouble(), height.toDouble()),
         ),
-        Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-        Paint()..filterQuality = FilterQuality.high,
+        rect,
+        Paint()
+          ..filterQuality = FilterQuality.high
+          ..colorFilter = filter.colorFilter,
       );
+      // Fresh grain each frame, like real film.
+      FilmGrain.paint(canvas, rect, filter.grain, seed: seed);
       final picture = recorder.endRecording();
       final frame = await picture.toImage(width, height);
       picture.dispose();

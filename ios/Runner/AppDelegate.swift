@@ -12,5 +12,9 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    // Our own iPad camera (USB webcams first); see PhotoboothCamera.swift.
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "PhotoboothCamera") {
+      PhotoboothCamera.register(with: registrar)
+    }
   }
 }

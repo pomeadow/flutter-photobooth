@@ -174,29 +174,6 @@ class FrameLayout {
     );
   }
 
-  /// Every slot grown by [pixels] on each side (kept inside the frame), so
-  /// photos cover a frame's white window edges. The admin screen's
-  /// "edge bleed" (step 26).
-  FrameLayout withBleed(int pixels) {
-    if (pixels == 0) return this;
-    final w = size.width.toInt(), h = size.height.toInt();
-    return FrameLayout(
-      photosToSelect: photosToSelect,
-      size: size,
-      previewFull: previewFull,
-      slots: List.unmodifiable([
-        for (final s in slots)
-          () {
-            final x = (s.x - pixels).clamp(0, w);
-            final y = (s.y - pixels).clamp(0, h);
-            final right = (s.x + s.width + pixels).clamp(0, w);
-            final bottom = (s.y + s.height + pixels).clamp(0, h);
-            return PhotoSlot(x, y, right - x, bottom - y);
-          }(),
-      ]),
-    );
-  }
-
   @override
   String toString() =>
       'FrameLayout($photosToSelect photos, ${slots.length} slots, '
@@ -211,6 +188,7 @@ class FrameTemplate {
     required this.designNumber,
     required this.colour,
     this.files,
+    this.printVersion,
   });
 
   /// e.g. `assets/templates/photo_frame_vertical_02.png`, or a full file path
@@ -228,15 +206,24 @@ class FrameTemplate {
   /// Pixel (10,10) — the frame's main colour. Swatch fallback.
   final Color colour;
 
+  /// The design made for printing (`<name>.print.png` next to the frame,
+  /// with its own JSON), with the margins the printer needs drawn in. Null =
+  /// this frame is printed as it is shown.
+  final FrameTemplate? printVersion;
+
+  /// The frame to build the printed sheet from.
+  FrameTemplate get forPrint => printVersion ?? this;
+
   List<PhotoSlot> get slots => layout.slots;
 
-  /// This frame with another [layout] (e.g. [FrameLayout.withBleed]).
-  FrameTemplate withLayout(FrameLayout layout) => FrameTemplate(
+  /// This frame with [print] as its [printVersion].
+  FrameTemplate withPrintVersion(FrameTemplate print) => FrameTemplate(
     asset: asset,
     layout: layout,
     designNumber: designNumber,
     colour: colour,
     files: files,
+    printVersion: print,
   );
 
   /// Swatch image for the frame picker: legacy frames only,
@@ -270,6 +257,36 @@ class TemplateCatalog {
   /// Image types a frame may be. Photos are drawn over the slots, so frames
   /// don't need transparency and may be JPG.
   static const imageExtensions = ['.png', '.jpg', '.jpeg'];
+
+  /// A frame's print version is named like the frame plus this before the
+  /// extension: `Snow.png` → `Snow.print.png` (any image type).
+  static const printSuffix = '.print';
+
+  /// Whether [path] is a frame's print version (`Snow.print.png`).
+  static bool isPrintVersion(String path) =>
+      _stem(path).toLowerCase().endsWith(printSuffix);
+
+  /// The screen frame's base name for a print version (`Snow.print.png` →
+  /// `Snow`), or the base name of any other image.
+  static String screenName(String path) {
+    final stem = _stem(path);
+    return isPrintVersion(path)
+        ? stem.substring(0, stem.length - printSuffix.length)
+        : stem;
+  }
+
+  /// File name without folder or extension.
+  static String _stem(String path) {
+    final file = path.split(RegExp(r'[/\\]')).last;
+    final dot = file.lastIndexOf('.');
+    return dot > 0 ? file.substring(0, dot) : file;
+  }
+
+  /// Folder part of [path], to pair files in the same folder only.
+  static String _folder(String path) {
+    final i = path.lastIndexOf(RegExp(r'[/\\]'));
+    return i < 0 ? '' : path.substring(0, i);
+  }
 
   /// Pixel sampled for each frame's colour (py-photobooth used (10,10)).
   static const Offset colourPixel = Offset(10, 10);
@@ -310,31 +327,116 @@ class TemplateCatalog {
   ///
   /// [onSkip]: when given, a bad frame is reported to it and left out
   /// instead of throwing, so one bad file in a pack can't stop the app.
+  ///
+  /// A frame's print version (`Snow.print.png` + `Snow.print.json`, see
+  /// [printSuffix]) is never a frame of its own: it becomes that frame's
+  /// [FrameTemplate.printVersion]. It always needs its JSON, the same sheet
+  /// size, photo count and number of windows as the frame (window *i* holds
+  /// the same photo in both). If it can't be used, the frame is left out too
+  /// (reported for both files), so a guest never gets the cut-off print.
   static Future<TemplateCatalog> loadFrom(
     FrameFiles files, {
     bool requireJson = false,
     void Function(String path, String problem)? onSkip,
   }) async {
     final all = await files.list();
-    final paths =
+    final images =
         all.where((p) => imageExtensions.any(p.toLowerCase().endsWith)).toList()
           ..sort();
+    final frames = [
+      for (final p in images)
+        if (!isPrintVersion(p)) p,
+    ];
+    String key(String path) => '${_folder(path)}/${screenName(path)}';
+    final framesByKey = {for (final p in frames) key(p): p};
+
+    // Print versions, by the frame they belong to. Ones without a frame are
+    // reported here; the rest are loaded with their frame below.
+    final prints = <String, String>{};
+    for (final path in images.where(isPrintVersion)) {
+      final frame = framesByKey[key(path)];
+      if (frame == null) {
+        final problem =
+            '${files.label(path)} is a print version, but there is no '
+            'frame named ${screenName(path)} next to it.';
+        if (onSkip == null) throw StateError(problem);
+        onSkip(path, problem);
+      } else if (prints.containsKey(frame)) {
+        final problem =
+            '${files.label(frame)} has two print versions: '
+            '${files.label(prints[frame]!)} and ${files.label(path)}.';
+        if (onSkip == null) throw StateError(problem);
+        onSkip(path, problem);
+      } else {
+        prints[frame] = path;
+      }
+    }
 
     final templates = <FrameTemplate>[];
-    for (final path in paths) {
+    for (final path in frames) {
+      final printPath = prints[path];
+      var failed = path;
       try {
-        templates.add(
-          await _template(files, path, all, requireJson: requireJson),
+        var template = await _template(
+          files,
+          path,
+          all,
+          requireJson: requireJson,
         );
-      } on StateError catch (e) {
-        if (onSkip == null) rethrow;
-        onSkip(path, e.message);
+        if (printPath != null) {
+          failed = printPath;
+          final print = await _template(
+            files,
+            printPath,
+            all,
+            requireJson: true,
+          );
+          _checkPrintVersion(files, template, print);
+          template = template.withPrintVersion(print);
+        }
+        templates.add(template);
       } catch (e) {
         if (onSkip == null) rethrow;
-        onSkip(path, '${files.label(path)} could not be read: $e');
+        final problem = e is StateError
+            ? e.message
+            : '${files.label(failed)} could not be read: $e';
+        onSkip(path, problem);
+        if (printPath != null && failed == printPath) {
+          onSkip(printPath, problem);
+        }
       }
     }
     return TemplateCatalog(templates);
+  }
+
+  /// Throws [StateError] unless [print] can stand in for [frame] when
+  /// printing.
+  static void _checkPrintVersion(
+    FrameFiles files,
+    FrameTemplate frame,
+    FrameTemplate print,
+  ) {
+    final a = files.label(frame.asset), b = files.label(print.asset);
+    String size(FrameLayout l) =>
+        '${l.size.width.toInt()}×${l.size.height.toInt()}';
+    if (print.layout.size != frame.layout.size) {
+      throw StateError(
+        '$b is ${size(print.layout)}, but $a is ${size(frame.layout)}; '
+        'a print version must be the same size.',
+      );
+    }
+    if (print.layout.photosToSelect != frame.layout.photosToSelect) {
+      throw StateError(
+        '$b takes ${print.layout.photosToSelect} photos, but $a takes '
+        '${frame.layout.photosToSelect}; they must match.',
+      );
+    }
+    if (print.slots.length != frame.slots.length) {
+      throw StateError(
+        '$b has ${print.slots.length} photo windows, but $a has '
+        '${frame.slots.length}; they must match (in the same order).',
+      );
+    }
   }
 
   static Future<FrameTemplate> _template(

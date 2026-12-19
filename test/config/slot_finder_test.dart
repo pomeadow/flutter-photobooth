@@ -73,20 +73,4 @@ void main() {
     expect(layout.slots.first, const PhotoSlot(40, 80, 500, 330));
     expect(json, contains('\n    [40, 450, 500, 330],\n'));
   });
-
-  test('withBleed grows every slot, kept inside the frame', () {
-    const layout = FrameLayout(
-      photosToSelect: 1,
-      size: Size(1200, 1800),
-      slots: [PhotoSlot(2, 100, 500, 330), PhotoSlot(600, 1500, 598, 299)],
-      previewFull: true,
-    );
-    final grown = layout.withBleed(4);
-    expect(grown.slots, const [
-      PhotoSlot(0, 96, 506, 338),
-      PhotoSlot(596, 1496, 604, 304),
-    ]);
-    expect(grown.previewFull, isTrue);
-    expect(identical(layout.withBleed(0), layout), isTrue);
-  });
 }

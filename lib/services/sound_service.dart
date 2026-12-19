@@ -15,13 +15,28 @@ abstract class SoundEffect {
   Future<void> dispose();
 }
 
-/// [SoundEffect] backed by the `audioplayers` package.
-class AudioplayersSoundEffect implements SoundEffect {
+/// The raw player under a [PreparedSoundEffect] (tests fake it).
+abstract class SoundPlayer {
+  /// Loads [asset] (`assets/…` or a file path), ready at the start.
+  Future<void> prepare(String asset);
+
+  /// Drops the loaded sound, so the next [prepare] loads it afresh.
+  Future<void> unload();
+  Future<void> resume();
+  Future<void> stop();
+  Future<void> setVolume(double volume);
+
+  /// Fires when the sound plays to its end.
+  Stream<void> get completed;
+  Future<void> dispose();
+}
+
+/// [SoundPlayer] backed by the `audioplayers` package.
+class AudioplayersSoundPlayer implements SoundPlayer {
   final AudioPlayer _player = AudioPlayer();
 
   @override
-  Future<void> load(String asset) async {
-    // Keep the source after finishing so it can be replayed instantly.
+  Future<void> prepare(String asset) async {
     await _player.setReleaseMode(ReleaseMode.stop);
     await _player.setSource(
       asset.startsWith('assets/')
@@ -32,11 +47,13 @@ class AudioplayersSoundEffect implements SoundEffect {
     );
   }
 
+  // macOS: release clears the player's item and URL; without it, setting
+  // the same source again is a no-op and the old (rewound) item stays.
   @override
-  Future<void> play() async {
-    await _player.stop(); // rewind if mid-play
-    await _player.resume();
-  }
+  Future<void> unload() => _player.release();
+
+  @override
+  Future<void> resume() => _player.resume();
 
   @override
   Future<void> stop() => _player.stop();
@@ -45,76 +62,152 @@ class AudioplayersSoundEffect implements SoundEffect {
   Future<void> setVolume(double volume) => _player.setVolume(volume);
 
   @override
+  Stream<void> get completed => _player.onPlayerComplete;
+
+  @override
   Future<void> dispose() => _player.dispose();
+}
+
+/// A [SoundEffect] that is always freshly loaded when it plays,
+/// to ensure no delays in sounds.
+class PreparedSoundEffect implements SoundEffect {
+  PreparedSoundEffect([SoundPlayer? player])
+    : _player = player ?? AudioplayersSoundPlayer();
+
+  final SoundPlayer _player;
+  String? _asset;
+
+  /// Loaded and at the start, not played since.
+  bool _fresh = false;
+
+  /// The reload in progress (or done).
+  Future<void> _ready = Future.value();
+  StreamSubscription<void>? _completed;
+
+  @override
+  Future<void> load(String asset) async {
+    _asset = asset;
+    await _player.prepare(asset);
+    _fresh = true;
+    _completed ??= _player.completed.listen((_) => _reload());
+  }
+
+  @override
+  Future<void> play() async {
+    await _ready;
+    if (!_fresh) {
+      // Still playing (or a reload failed): restart from a fresh load.
+      await _player.stop();
+      _reload();
+      await _ready;
+    }
+    _fresh = false;
+    await _player.resume();
+  }
+
+  @override
+  Future<void> stop() async {
+    await _ready;
+    if (_fresh) return; // not played since loading: nothing to stop
+    await _player.stop();
+    _reload();
+  }
+
+  void _reload() {
+    final asset = _asset;
+    if (asset == null) return;
+    _fresh = false;
+    _ready = _ready.then((_) async {
+      try {
+        await _player.unload();
+        await _player.prepare(asset);
+        _fresh = true;
+      } catch (error) {
+        debugPrint('SoundService: reloading $asset failed: $error');
+      }
+    });
+  }
+
+  @override
+  Future<void> setVolume(double volume) => _player.setVolume(volume);
+
+  @override
+  Future<void> dispose() async {
+    _asset = null;
+    await _completed?.cancel();
+    await _player.dispose();
+  }
 }
 
 /// The photobooth's sound effects.
 ///
 /// Port of py-photobooth `ui/camera_screen.py` sound handling:
-/// - [playBells] at countdown tick 4 (`multi-sleigh-bells.wav`)
-/// - on capture: [stopBells], then [playShutter] (`camera-flash_join.wav`)
+/// - [playTimer] at countdown tick 4 (`timer.m4a`; Python:
+///   `multi-sleigh-bells.wav`)
+/// - on capture: [stopTimer], then [playShutter] (`shutter.m4a`; Python:
+///   `camera-flash_join.wav`)
 ///
 /// Every call swallows and logs errors: a sound problem must never stop a
 /// guest's photos being taken.
 class SoundService {
   SoundService({SoundEffect Function()? createEffect})
-    : _create = createEffect ?? AudioplayersSoundEffect.new;
+    : _create = createEffect ?? PreparedSoundEffect.new;
 
-  static const bellsAsset = 'assets/sounds/multi_sleigh_bells.wav';
-  static const shutterAsset = 'assets/sounds/camera_flash_join.wav';
+  static const timerAsset = 'assets/sounds/timer.m4a';
+  static const shutterAsset = 'assets/sounds/shutter.m4a';
 
-  /// Default bells fade-out when stopped at capture. Python stopped
+  /// Default timer-sound fade-out when stopped at capture. Python stopped
   /// instantly; pass `fade: Duration.zero` for that.
-  static const defaultBellsFade = Duration(milliseconds: 250);
+  static const defaultTimerFade = Duration(milliseconds: 250);
 
   final SoundEffect Function() _create;
-  SoundEffect? _bells;
+  SoundEffect? _timerSound;
   SoundEffect? _shutter;
   int _fadeGeneration = 0;
 
   /// Preloads both sounds. Call at startup, and again to switch theme.
   ///
-  /// [bells] / [shutter] are asset paths (`assets/…`) or files (a theme
+  /// [timer] / [shutter] are asset paths (`assets/…`) or files (a theme
   /// pack's `sounds/`). A file that fails to load falls back to the built-in
   /// sound. Any sounds loaded before are disposed.
   Future<void> load({
-    String bells = bellsAsset,
+    String timer = timerAsset,
     String shutter = shutterAsset,
   }) async {
     await dispose();
-    _bells = await _loaded(bells) ?? await _fallback(bells, bellsAsset);
+    _timerSound = await _loaded(timer) ?? await _fallback(timer, timerAsset);
     _shutter = await _loaded(shutter) ?? await _fallback(shutter, shutterAsset);
   }
 
   Future<SoundEffect?> _fallback(String tried, String builtIn) =>
       tried == builtIn ? Future.value() : _loaded(builtIn);
 
-  Future<void> playBells() async {
-    final bells = _bells;
-    if (bells == null) return;
+  Future<void> playTimer() async {
+    final sound = _timerSound;
+    if (sound == null) return;
     _fadeGeneration++; // cancel any fade in progress
-    await _guard('play bells', () async {
-      await bells.setVolume(1);
-      await bells.play();
+    await _guard('play timer sound', () async {
+      await sound.setVolume(1);
+      await sound.play();
     });
   }
 
-  /// Stops the bells, fading out over [fade] (in ~10 steps).
-  Future<void> stopBells({Duration fade = defaultBellsFade}) async {
-    final bells = _bells;
-    if (bells == null) return;
+  /// Stops the timer sound, fading out over [fade] (in ~10 steps).
+  Future<void> stopTimer({Duration fade = defaultTimerFade}) async {
+    final sound = _timerSound;
+    if (sound == null) return;
     final generation = ++_fadeGeneration;
-    await _guard('stop bells', () async {
+    await _guard('stop timer sound', () async {
       const steps = 10;
       if (fade > Duration.zero) {
         for (var i = steps - 1; i >= 0; i--) {
           await Future<void>.delayed(fade ~/ steps);
-          if (generation != _fadeGeneration) return; // bells restarted
-          await bells.setVolume(i / steps);
+          if (generation != _fadeGeneration) return; // restarted
+          await sound.setVolume(i / steps);
         }
       }
-      await bells.stop();
-      await bells.setVolume(1);
+      await sound.stop();
+      await sound.setVolume(1);
     });
   }
 
@@ -126,10 +219,10 @@ class SoundService {
 
   Future<void> dispose() async {
     _fadeGeneration++;
-    for (final effect in [_bells, _shutter]) {
+    for (final effect in [_timerSound, _shutter]) {
       if (effect != null) await _guard('dispose', effect.dispose);
     }
-    _bells = _shutter = null;
+    _timerSound = _shutter = null;
   }
 
   Future<SoundEffect?> _loaded(String asset) async {

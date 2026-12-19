@@ -1,10 +1,14 @@
+import 'dart:typed_data';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter_photobooth/screens/title_screen.dart';
 import 'package:flutter_photobooth/theme/theme_art.dart';
 import 'package:flutter_photobooth/widgets/design_canvas.dart';
-import 'package:flutter_photobooth/widgets/tree_start_button.dart';
+import 'package:flutter_photobooth/widgets/start_button.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../support/fake_bundle.dart' show frameImage;
 
 void main() {
   setUp(() {
@@ -44,10 +48,8 @@ void main() {
       ThemeArtScope(
         art: const ThemeArt(
           titleBackground: bg,
-          start: AssetImage(ThemeArt.startAsset),
           timer: AssetImage(ThemeArt.timerAsset),
-          counter: AssetImage(ThemeArt.counterAsset),
-          stepper: AssetImage(ThemeArt.stepperAsset),
+          instructions: AssetImage('assets/ui/missing.png'),
         ),
         child: MaterialApp(home: TitleScreen(onStart: () {})),
       ),
@@ -61,15 +63,34 @@ void main() {
     expect(find.text('START'), findsOneWidget);
   });
 
-  testWidgets('START trees sit bottom-centre, 80 px above the bottom', (
+  testWidgets('START (ribbon) bottom-centre, 80 px above the bottom', (
     tester,
   ) async {
     await tester.pumpWidget(MaterialApp(home: TitleScreen(onStart: () {})));
-    final button = tester.getRect(find.byType(TreeStartButton));
-    expect(button.size.width, 760);
-    expect(button.size.height, closeTo(760 / TreeStartButton.aspectRatio, 0.5));
+    expect(find.byKey(const Key('start-image')), findsNothing);
+    final button = tester.getRect(find.byType(StartButton));
+    expect(button.size, const Size(640, 120));
     expect(button.center.dx, closeTo(960, 0.5));
     expect(button.bottom, closeTo(1080 - 80, 0.5));
+  });
+
+  testWidgets('instructions: centred in the space above START', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: TitleScreen(onStart: () {})));
+    final image = find.byKey(const Key('instructions'));
+    expect(
+      (tester.widget<Image>(image).image as ResizeImage).imageProvider,
+      ThemeArt.builtIn.instructions,
+    );
+    // The area the picture is centred in: 40 px from the canvas edges and
+    // from START.
+    final area = tester.getRect(
+      find.ancestor(of: image, matching: find.byType(Center)).first,
+    );
+    final button = tester.getRect(find.byType(StartButton));
+    const m = TitleScreen.margin;
+    expect(area, Rect.fromLTRB(m, m, 1920 - m, button.top - m));
+    expect(button.bottom, 1080 - TitleScreen.startBottom);
+    expect(find.bySemanticsLabel(RegExp('^How it works')), findsOneWidget);
   });
 
   testWidgets('null onStart disables START', (tester) async {
@@ -160,6 +181,60 @@ void main() {
       expect(find.byKey(const Key('admin-corner')), findsNothing);
       await tester.tap(find.text('START'));
       expect(starts, 1);
+    });
+  });
+
+  group('START from the theme', () {
+    Widget themed(ThemeArt art, {VoidCallback? onStart}) => ThemeArtScope(
+      art: art,
+      child: MaterialApp(home: TitleScreen(onStart: onStart ?? () {})),
+    );
+
+    testWidgets('a pack word on the ribbon', (tester) async {
+      await tester.pumpWidget(
+        themed(
+          const ThemeArt(
+            titleBackground: AppBackgrounds.solid,
+            timer: AssetImage(ThemeArt.timerAsset),
+            instructions: AssetImage(ThemeArt.instructionsAsset),
+            startLabel: 'BEGIN',
+          ),
+        ),
+      );
+      expect(find.text('BEGIN'), findsOneWidget);
+      expect(find.text('START'), findsNothing);
+    });
+
+    testWidgets('a pack picture replaces the ribbon and is tappable', (
+      tester,
+    ) async {
+      var taps = 0;
+      final picture = MemoryImage(Uint8List.fromList(frameImage(1600, 400)));
+      await tester.pumpWidget(
+        themed(
+          ThemeArt(
+            titleBackground: AppBackgrounds.solid,
+            timer: const AssetImage(ThemeArt.timerAsset),
+            instructions: const AssetImage(ThemeArt.instructionsAsset),
+            start: picture,
+            startLabel: 'BEGIN',
+          ),
+          onStart: () => taps++,
+        ),
+      );
+      // Decode the picture for real (the test clock never would).
+      await tester.runAsync(
+        () => precacheImage(picture, tester.element(find.byType(TitleScreen))),
+      );
+      await tester.pump();
+      expect(find.byKey(const Key('start-image')), findsOneWidget);
+      expect(find.text('BEGIN'), findsNothing, reason: 'the art has the word');
+      expect(find.bySemanticsLabel('BEGIN'), findsOneWidget);
+      final rect = tester.getRect(find.byType(StartButton));
+      expect(rect.width, lessThanOrEqualTo(StartButton.imageSize.width));
+      expect(rect.height, lessThanOrEqualTo(StartButton.imageSize.height));
+      await tester.tap(find.byType(StartButton));
+      expect(taps, 1);
     });
   });
 }

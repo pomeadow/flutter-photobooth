@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../config/photo_filters.dart';
 import '../theme/app_palette.dart';
+import 'photo_look.dart';
 
 BorderSide _selectedBorder(BuildContext context) =>
     BorderSide(color: AppPalette.of(context).gold, width: 5);
@@ -22,6 +24,7 @@ class SelectableImage extends StatelessWidget {
     this.width = 300,
     this.height = 225,
     this.decodeWidth = 600,
+    this.look = PhotoFilter.original,
   });
 
   final ImageProvider image;
@@ -30,6 +33,9 @@ class SelectableImage extends StatelessWidget {
   final double width;
   final double height;
   final int decodeWidth;
+
+  /// The guest's colour look (step 27), shown on the photo.
+  final PhotoFilter look;
 
   @override
   Widget build(BuildContext context) {
@@ -50,15 +56,18 @@ class SelectableImage extends StatelessWidget {
                     border: Border.fromBorderSide(_selectedBorder(context)),
                   )
                 : null,
-            child: Image(
-              image: ResizeImage(
-                image,
-                width: decodeWidth,
-                policy: ResizeImagePolicy.fit,
+            child: PhotoLook(
+              filter: look,
+              child: Image(
+                image: ResizeImage(
+                  image,
+                  width: decodeWidth,
+                  policy: ResizeImagePolicy.fit,
+                ),
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.medium,
+                gaplessPlayback: true,
               ),
-              fit: BoxFit.contain,
-              filterQuality: FilterQuality.medium,
-              gaplessPlayback: true,
             ),
           ),
         ),

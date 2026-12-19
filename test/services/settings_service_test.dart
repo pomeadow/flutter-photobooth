@@ -29,6 +29,73 @@ void main() {
     return s;
   }
 
+  group('colour looks switch (step 27)', () {
+    test('default comes from the build setting', () async {
+      expect((await settings()).filtersEnabled, isTrue);
+      final off = SettingsService(
+        file,
+        defaultPin: '123456',
+        defaultFilters: false,
+      );
+      await off.load();
+      expect(off.filtersEnabled, isFalse);
+    });
+
+    test('saved, read back, and other keys kept', () async {
+      await (await settings()).setActiveTheme('wedding');
+      await (await settings()).setFiltersEnabled(false);
+      final s = await settings();
+      expect(s.filtersEnabled, isFalse);
+      expect(s.activeTheme, 'wedding');
+      expect(jsonDecode(file.readAsStringSync())['filters'], false);
+
+      await s.setFiltersEnabled(true);
+      expect((await settings()).filtersEnabled, isTrue);
+    });
+
+    test('a non-bool value gives the default', () async {
+      file.writeAsStringSync('{"filters": "no"}');
+      expect((await settings()).filtersEnabled, isTrue);
+    });
+  });
+
+  group('hand gestures + auto countdown switches', () {
+    test('defaults come from the build settings', () async {
+      final s = await settings();
+      expect(s.gesturesEnabled, isTrue);
+      expect(s.autoCountdown, isTrue);
+      final off = SettingsService(
+        file,
+        defaultPin: '123456',
+        defaultGestures: false,
+        defaultAutoCountdown: false,
+      );
+      await off.load();
+      expect(off.gesturesEnabled, isFalse);
+      expect(off.autoCountdown, isFalse);
+    });
+
+    test('saved and read back; other keys kept', () async {
+      await (await settings()).setFiltersEnabled(false);
+      await (await settings()).setGesturesEnabled(false);
+      await (await settings()).setAutoCountdown(false);
+      final s = await settings();
+      expect(s.gesturesEnabled, isFalse);
+      expect(s.autoCountdown, isFalse);
+      expect(s.filtersEnabled, isFalse);
+      final saved = jsonDecode(file.readAsStringSync());
+      expect(saved['gestures'], false);
+      expect(saved['autoCountdown'], false);
+    });
+
+    test('non-bool values give the defaults', () async {
+      file.writeAsStringSync('{"gestures": "no", "autoCountdown": 0}');
+      final s = await settings();
+      expect(s.gesturesEnabled, isTrue);
+      expect(s.autoCountdown, isTrue);
+    });
+  });
+
   group('theme', () {
     test('none saved = built-in', () async {
       expect((await settings()).activeTheme, isNull);

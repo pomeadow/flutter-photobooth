@@ -59,6 +59,9 @@ void main() {
     await service.savePhoto(bytes, extension: 'png');
     await service.savePreviewStrip(bytes, 2);
     await service.saveFinalComposite(bytes);
+    // What the mock printer saves (MockPrinterService.saveInto).
+    File('${service.current!.folder.path}/mock_print_20261119_140520.png')
+        .writeAsBytesSync(bytes);
 
     final photos = (await service.listPhotos()).map(name).toList();
     expect(photos, [

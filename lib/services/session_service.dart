@@ -25,6 +25,7 @@ class Session {
 ///   YYYY-mm-dd HHMMSS.ffffff_image.jpg        ← captured photos
 ///   preview_strip_<n>photos.png               ← selection-screen preview
 ///   final_composite_YYYYmmdd_HHMMSS.png       ← each Print press
+///   mock_print_YYYYmmdd_HHMMSS.png            ← what the mock printer got
 ///   animation_YYYYmmdd_HHMMSS.gif             ← GIF (GifService)
 /// ```
 class SessionService {
@@ -86,7 +87,9 @@ class SessionService {
       if (entity is! File) continue;
       final name = p.basename(entity.path);
       if (!photoExtensions.contains(p.extension(name).toLowerCase())) continue;
-      if (name.contains('preview_strip') || name.contains('composite')) {
+      if (name.contains('preview_strip') ||
+          name.contains('composite') ||
+          name.startsWith('mock_print_')) {
         continue;
       }
       photos.add(entity);

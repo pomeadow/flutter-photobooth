@@ -6,6 +6,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 
+import '../config/film_grain.dart';
+import '../config/photo_filters.dart';
 import '../config/templates.dart';
 
 /// Builds print composites and preview strips.
@@ -33,11 +35,14 @@ class CompositeService {
   /// 2 photos fill 4 slots as p1, p2, p1, p2).
   ///
   /// Photos are drawn *over* the frame, as Python pasted them over the slots.
+  /// [filters] gives a photo (by path) a colour look; photos missing from it,
+  /// and the frame, are drawn unchanged.
   /// Caller owns the returned image and must `dispose()` it.
   Future<ui.Image> compose(
     FrameTemplate template,
-    List<String> photoPaths,
-  ) async {
+    List<String> photoPaths, {
+    Map<String, PhotoFilter> filters = const {},
+  }) async {
     if (photoPaths.isEmpty) {
       throw ArgumentError.value(photoPaths, 'photoPaths', 'must not be empty');
     }
@@ -58,10 +63,15 @@ class CompositeService {
 
     for (var i = 0; i < template.slots.length; i++) {
       final slot = template.slots[i];
-      final photo = await _photo(
-        photoPaths[i % photoPaths.length],
-        slot.width,
-        slot.height,
+      final path = photoPaths[i % photoPaths.length];
+      final photo = await _photo(path, slot.width, slot.height);
+      final filter = filters[path];
+      final look = filter?.colorFilter;
+      final rect = Rect.fromLTWH(
+        slot.x.toDouble(),
+        slot.y.toDouble(),
+        slot.width.toDouble(),
+        slot.height.toDouble(),
       );
       canvas.drawImageRect(
         photo,
@@ -69,14 +79,15 @@ class CompositeService {
           Size(photo.width.toDouble(), photo.height.toDouble()),
           Size(slot.width.toDouble(), slot.height.toDouble()),
         ),
-        Rect.fromLTWH(
-          slot.x.toDouble(),
-          slot.y.toDouble(),
-          slot.width.toDouble(),
-          slot.height.toDouble(),
-        ),
-        paint,
+        rect,
+        look == null
+            ? paint
+            : (Paint()
+                ..filterQuality = FilterQuality.high
+                ..colorFilter = look),
       );
+      // Grain on the photo only; a new seed per slot.
+      FilmGrain.paint(canvas, rect, filter?.grain ?? 0, seed: i);
     }
 
     final picture = recorder.endRecording();

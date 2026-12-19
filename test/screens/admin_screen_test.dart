@@ -73,7 +73,12 @@ void main() {
   });
   tearDown(() => root.deleteSync(recursive: true));
 
-  Future<void> pumpAdmin(WidgetTester tester, {String? themeId}) async {
+  Future<void> pumpAdmin(
+    WidgetTester tester, {
+    String? themeId,
+    bool gesturesAvailable = true,
+    Future<bool> Function()? loadGestures,
+  }) async {
     tester.view.physicalSize = const Size(1400, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -86,6 +91,8 @@ void main() {
           theme: theme,
           onApply: (t) async => applied.add(t),
           onClose: () {},
+          gesturesAvailable: gesturesAvailable,
+          loadGestures: loadGestures,
           imageFor: (_) => MemoryImage(_pixel),
           detect: (bytes) async {
             detected.add(bytes);
@@ -116,6 +123,107 @@ void main() {
     expect(find.text('Folder: wedding'), findsOneWidget);
     expect(find.textContaining('Still the built-in PIN'), findsOneWidget);
     expect(find.text('Frames'), findsNothing, reason: 'built-in has none');
+  });
+
+  testWidgets('Colour looks switch saves the setting', (tester) async {
+    await pumpAdmin(tester);
+    final toggle = find.byKey(const Key('filters-switch'));
+    await tester.ensureVisible(toggle);
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+
+    await tester.tap(toggle);
+    final file = File(p.join(root.path, 'settings.json'));
+    for (var i = 0; i < 100 && !file.existsSync(); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+    expect(settings.filtersEnabled, isFalse);
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    final saved = jsonDecode(file.readAsStringSync());
+    expect(saved['filters'], false);
+  });
+
+  group('hand gestures + auto countdown', () {
+    /// Taps [key] and waits for the save to finish (the busy bar to go).
+    Future<void> flip(WidgetTester tester, String key) async {
+      final toggle = find.byKey(Key(key));
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await tester.pump();
+      for (var i = 0; i < 100; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+        if (find.byType(LinearProgressIndicator).evaluate().isEmpty) return;
+      }
+      throw TestFailure('Save never finished');
+    }
+
+    testWidgets('switching gestures on loads the model, then saves', (
+      tester,
+    ) async {
+      await tester.runAsync(() => settings.setGesturesEnabled(false));
+      var loads = 0;
+      await pumpAdmin(
+        tester,
+        loadGestures: () async {
+          loads++;
+          return true;
+        },
+      );
+      await flip(tester, 'gestures-switch');
+      expect(loads, 1);
+      expect(settings.gesturesEnabled, isTrue);
+
+      await flip(tester, 'gestures-switch');
+      expect(loads, 1, reason: 'switching off loads nothing');
+      expect(settings.gesturesEnabled, isFalse);
+    });
+
+    testWidgets('a model that fails to load keeps gestures off', (
+      tester,
+    ) async {
+      await tester.runAsync(() => settings.setGesturesEnabled(false));
+      await pumpAdmin(tester, loadGestures: () async => false);
+      await flip(tester, 'gestures-switch');
+      expect(settings.gesturesEnabled, isFalse);
+      expect(find.byKey(const Key('admin-error')), findsOneWidget);
+      expect(
+        tester
+            .widget<SwitchListTile>(find.byKey(const Key('gestures-switch')))
+            .value,
+        isFalse,
+      );
+    });
+
+    testWidgets('a camera without gestures: the switch is off and disabled', (
+      tester,
+    ) async {
+      await pumpAdmin(tester, gesturesAvailable: false);
+      final toggle = tester.widget<SwitchListTile>(
+        find.byKey(const Key('gestures-switch')),
+      );
+      expect(toggle.value, isFalse);
+      expect(toggle.onChanged, isNull);
+      expect(find.textContaining("can't be used for hand gestures"), findsOne);
+    });
+
+    testWidgets('Auto countdown saves, independent of gestures', (
+      tester,
+    ) async {
+      await tester.runAsync(() => settings.setGesturesEnabled(false));
+      await pumpAdmin(tester);
+      await flip(tester, 'auto-countdown-switch');
+      expect(settings.autoCountdown, isFalse);
+      expect(settings.gesturesEnabled, isFalse);
+    });
   });
 
   testWidgets('Use switches theme, saves it and applies it', (tester) async {
@@ -156,6 +264,28 @@ void main() {
     expect(applied.last.catalog.templates.map((t) => t.name), ['a', 'b']);
   });
 
+  testWidgets('a print version is listed under its frame', (tester) async {
+    final frames = p.join(wedding.path, 'frames');
+    File(p.join(frames, 'a.print.png'))
+        .writeAsBytesSync(frameImage(1200, 1800));
+    File(p.join(frames, 'a.print.json')).writeAsStringSync(sidecar());
+    await pumpAdmin(tester, themeId: 'wedding');
+    await pumpUntil(tester, find.byKey(const Key('frame-a.print')));
+
+    expect(find.byKey(const Key('print-of-a.print')), findsOneWidget);
+    expect(find.text('Printed instead of a'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('frame-a.print')),
+        matching: find.text('Slots'),
+      ),
+      findsOneWidget,
+    );
+    // On/off and first choice belong to the frame, not its print version.
+    expect(find.byKey(const Key('frame-on-a.print')), findsNothing);
+    expect(find.byKey(const Key('frame-on-a')), findsOneWidget);
+  });
+
   testWidgets('switching a frame off saves it and reloads', (tester) async {
     await pumpAdmin(tester, themeId: 'wedding');
     await pumpUntil(tester, find.byKey(const Key('frame-on-a')));
@@ -169,14 +299,6 @@ void main() {
     // a was the only usable frame → built-in frames, with a warning.
     expect(applied.last.catalog.templates.length, 2);
     expect(find.textContaining('switched off'), findsWidgets);
-  });
-
-  testWidgets('bleed +1 is saved', (tester) async {
-    await pumpAdmin(tester, themeId: 'wedding');
-    await pumpUntil(tester, find.byKey(const Key('bleed-a')));
-    await tester.tap(find.byTooltip('More bleed'));
-    await pumpUntil(tester, find.text('1 px'));
-    expect(applied.last.catalog.templates.single.slots.first.x, 39);
   });
 
   testWidgets('Reload forgets cached images (files replaced by name)', (
@@ -244,6 +366,52 @@ void main() {
     }
   });
 
+  testWidgets('the admin screen keeps the built-in colours with any pack', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final theme = (await tester.runAsync(() => library.load(null)))!;
+    final pack = AppPalette.fromBase(
+      red: const Color(0xFFFFF59D), // pale yellow: white text unreadable
+      gold: const Color(0xFF00FFFF),
+      background: const Color(0xFF000000),
+    );
+    await tester.pumpWidget(
+      PaletteScope(
+        palette: pack,
+        child: MaterialApp(
+          theme: pack.theme,
+          home: AdminScreen(
+            library: library,
+            settings: settings,
+            theme: theme,
+            onApply: (_) async {},
+            onClose: () {},
+            imageFor: (_) => MemoryImage(_pixel),
+            detect: (_) async => null,
+          ),
+        ),
+      ),
+    );
+    await pumpUntil(tester, find.byKey(const Key('theme-wedding')));
+    final bar = tester.widget<AppBar>(find.byType(AppBar));
+    expect(bar.backgroundColor, AppPalette.christmas.red);
+    final page = tester.widget<Scaffold>(find.byType(Scaffold).first);
+    expect(page.backgroundColor, AppPalette.christmas.background);
+
+    // Dialogs opened from it keep the built-in colours too.
+    await tester.tap(find.text('Change PIN'));
+    await tester.pumpAndSettle();
+    final dialogContext = tester.element(find.byType(PinPad));
+    expect(AppPalette.of(dialogContext).red, AppPalette.christmas.red);
+    expect(
+      Theme.of(dialogContext).colorScheme.primary,
+      AppPalette.christmas.red,
+    );
+  });
+
   testWidgets('Change PIN asks twice and saves', (tester) async {
     await pumpAdmin(tester);
     await tester.tap(find.text('Change PIN'));
@@ -295,11 +463,9 @@ void main() {
       ...legacyFrameBundle().files,
       for (final v in ThemeArt.builtIn.titleBackground.variants)
         v.asset!: frameImage(16, 9),
-      ThemeArt.startAsset: frameImage(1600, 796),
       ThemeArt.timerAsset: frameImage(474, 720),
-      ThemeArt.counterAsset: frameImage(1089, 839),
-      ThemeArt.stepperAsset: frameImage(252, 300),
-      SoundService.bellsAsset: [1],
+      ThemeArt.instructionsAsset: frameImage(30, 20),
+      SoundService.timerAsset: [1],
       SoundService.shutterAsset: [2],
     });
     library = ThemeLibrary(root, bundle: bundle);

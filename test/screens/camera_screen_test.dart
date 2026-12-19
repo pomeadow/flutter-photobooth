@@ -80,6 +80,7 @@ void main() {
     bool start = true,
     Stream<PalmEvent>? palms,
     bool autoStart = true,
+    bool showCaptureButton = true,
     void Function()? onRearm,
   }) async {
     tester.view.physicalSize = const Size(1920, 1080);
@@ -105,6 +106,7 @@ void main() {
           onDone: () => done++,
           palms: palms == null ? null : PalmWatch(palms, rearm: onRearm),
           autoStart: autoStart,
+          showCaptureButton: showCaptureButton,
         ),
       ),
     );
@@ -125,12 +127,12 @@ void main() {
   ) async {
     await pumpScreen(tester);
     expect(find.text('10'), findsOneWidget);
-    expect(find.text('0 / 4'), findsOneWidget);
+    expect(find.text('Photos: 0 / 4'), findsOneWidget);
 
     await seconds(tester, 10);
     await settleCapture(tester);
     expect(saved, [1]);
-    expect(find.text('1 / 4'), findsOneWidget);
+    expect(find.text('Photos: 1 / 4'), findsOneWidget);
     expect(find.text('5'), findsOneWidget, reason: 'next countdown is 5 s');
 
     for (var i = 0; i < 3; i++) {
@@ -157,11 +159,11 @@ void main() {
     await seconds(tester, 5); // ticks 10…5
     expect(soundLog, isEmpty);
     await seconds(tester, 1); // tick 4
-    expect(soundLog, ['multi_sleigh_bells.wav play']);
+    expect(soundLog, ['timer.m4a play']);
 
     await seconds(tester, 4);
     await settleCapture(tester);
-    expect(soundLog, contains('camera_flash_join.wav play'));
+    expect(soundLog, contains('shutter.m4a play'));
   });
 
   testWidgets('no countdown until the camera is ready', (tester) async {
@@ -214,11 +216,11 @@ void main() {
     await seconds(tester, 10);
     await tester.pump();
     expect(find.textContaining("Couldn't save"), findsOneWidget);
-    expect(find.text('0 / 4'), findsOneWidget);
+    expect(find.text('Photos: 0 / 4'), findsOneWidget);
 
     await seconds(tester, 5);
     await settleCapture(tester);
-    expect(find.text('1 / 4'), findsOneWidget);
+    expect(find.text('Photos: 1 / 4'), findsOneWidget);
   });
 
   testWidgets('Capture button shoots now and restarts the countdown', (
@@ -276,8 +278,7 @@ void main() {
     Future<void> palm(WidgetTester tester) =>
         send(tester, const PalmTriggered());
 
-    int bells() =>
-        soundLog.where((l) => l == 'multi_sleigh_bells.wav play').length;
+    int bells() => soundLog.where((l) => l == 'timer.m4a play').length;
 
     testWidgets('a palm cuts the 10 s countdown to 3 s and starts the bells', (
       tester,
@@ -370,10 +371,27 @@ void main() {
       expect(rearms, 1, reason: 'after the photo, waiting again');
     });
 
-    testWidgets('autoStart off without palms still counts down', (
+    testWidgets('autoStart off without palms: waits for Capture', (
       tester,
     ) async {
       await pumpScreen(tester, autoStart: false);
+      expect(find.text('10'), findsNothing, reason: 'nothing counts down');
+      expect(find.text('Tap Capture to take a photo'), findsOneWidget);
+
+      await tester.tap(find.text('Capture'));
+      await settleCapture(tester);
+      expect(saved, [1]);
+      expect(
+        find.text('Tap Capture to take a photo'),
+        findsOneWidget,
+        reason: 'waits again for the next photo',
+      );
+    });
+
+    testWidgets('no palms and no Capture button: counts down anyway', (
+      tester,
+    ) async {
+      await pumpScreen(tester, autoStart: false, showCaptureButton: false);
       expect(find.text('10'), findsOneWidget);
     });
 

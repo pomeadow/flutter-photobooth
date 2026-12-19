@@ -5,7 +5,7 @@ import 'package:flutter_photobooth/theme/oklch.dart';
 import 'package:flutter_photobooth/widgets/badge_label.dart';
 import 'package:flutter_photobooth/widgets/step_selector.dart';
 import 'package:flutter_photobooth/widgets/themed_button.dart';
-import 'package:flutter_photobooth/widgets/tree_start_button.dart';
+import 'package:flutter_photobooth/widgets/start_button.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -23,7 +23,6 @@ const _blue = AppPalette(
   redHover: Color(0xFF2E4A9A),
   redPressed: Color(0xFF0E2A7A),
   gold: Color(0xFFC0C0C0),
-  pine: Color(0xFF004400),
   background: Color(0xFFEEF2FF),
 );
 
@@ -59,7 +58,6 @@ void main() {
       expect(p.redHover, AppColors.redHover);
       expect(p.redPressed, AppColors.redPressed);
       expect(p.gold, AppColors.gold);
-      expect(p.pine, AppColors.pine);
       expect(p.background, AppColors.background);
     });
 
@@ -67,7 +65,6 @@ void main() {
       final p = AppPalette.fromBase(
         red: AppColors.red,
         gold: AppColors.gold,
-        pine: AppColors.pine,
         background: AppColors.background,
       );
       expect(p.redHover, closeColour(AppColors.redHover, steps: 2));
@@ -78,13 +75,11 @@ void main() {
       final a = AppPalette.fromBase(
         red: _blue.red,
         gold: _blue.gold,
-        pine: _blue.pine,
         background: _blue.background,
       );
       final b = AppPalette.fromBase(
         red: _blue.red,
         gold: _blue.gold,
-        pine: _blue.pine,
         background: _blue.background,
       );
       expect(a, b);
@@ -179,7 +174,7 @@ void main() {
       tester,
     ) async {
       Widget start(AppPalette p) =>
-          app(p, TreeStartButton(label: 'START', onPressed: () {}));
+          app(p, StartButton(label: 'START', onPressed: () {}));
 
       Color ribbon() => tester
           .widgetList<CustomPaint>(find.byType(CustomPaint))
@@ -202,7 +197,7 @@ void main() {
       expect(p.font, 'PackFont');
       expect(p.text.heading.fontFamily, 'PackFont');
       expect(p.text.stepperButton.fontFamily, 'PackFont');
-      expect(p.text.onGingerbread(40).fontFamily, 'PackFont');
+      expect(p.text.onArt(40).fontFamily, 'PackFont');
       expect(p.text.heading.color, p.gold, reason: 'still recoloured');
       expect(p.theme.textTheme.bodyMedium!.fontFamily, 'PackFont');
       expect(p, isNot(AppPalette.christmas), reason: 'scope must notify');

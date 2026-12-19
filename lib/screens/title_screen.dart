@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme_art.dart';
 import '../widgets/design_canvas.dart';
-import '../widgets/tree_start_button.dart';
+import '../widgets/start_button.dart';
 
-/// First screen: full-screen background with the three-trees START button.
+/// First screen: full-screen background, the "how it works" picture
+/// ([ThemeArt.instructions]) and START under it: the ribbon with
+/// [ThemeArt.startLabel], or a pack's START picture ([ThemeArt.start]).
 ///
 /// Port of py-photobooth `ui/title_screen.py`. The screen only reports the
 /// tap via [onStart]; creating the session and navigating to the camera is
@@ -27,6 +29,18 @@ class TitleScreen extends StatelessWidget {
   /// Called after holding the top-left corner. Null = no admin corner.
   final VoidCallback? onAdmin;
 
+  /// What the instructions picture says, for screen readers.
+  static const instructionsLabel =
+      'How it works: 1, strike your poses; an open palm takes the photo too. '
+      '2, pick your look. 3, choose your template. '
+      '4, wait for the print and download the GIF.';
+
+  /// The one gap around the instructions picture (canvas edges and START).
+  static const margin = 40.0;
+
+  /// START's distance from the bottom (Python's bottom margin).
+  static const startBottom = 80.0;
+
   static const adminHold = Duration(seconds: 3);
   static const adminCorner = 200.0;
 
@@ -39,11 +53,41 @@ class TitleScreen extends StatelessWidget {
           DesignCanvas(
             background: ThemeArt.of(context).titleBackground,
             child: Padding(
-              // Python: setContentsMargins(100, 0, 100, 80), bottom-centre.
-              padding: const EdgeInsets.fromLTRB(100, 0, 100, 80),
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: TreeStartButton(label: 'START', onPressed: onStart),
+              padding: const EdgeInsets.fromLTRB(
+                margin,
+                margin,
+                margin,
+                startBottom,
+              ),
+              child: Column(
+                children: [
+                  // "How it works": a trimmed picture, scaled to fit and
+                  // centred in everything above START (no padding of its
+                  // own, so a pack's picture lands the same way).
+                  Expanded(
+                    child: Center(
+                      child: Image(
+                        key: const Key('instructions'),
+                        image: ResizeImage(
+                          ThemeArt.of(context).instructions,
+                          width: 1800,
+                          policy: ResizeImagePolicy.fit,
+                        ),
+                        fit: BoxFit.contain,
+                        filterQuality: FilterQuality.medium,
+                        semanticLabel: instructionsLabel,
+                        // A missing or broken picture just leaves the space.
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: margin),
+                  StartButton(
+                    label: ThemeArt.of(context).startLabel,
+                    image: ThemeArt.of(context).start,
+                    onPressed: onStart,
+                  ),
+                ],
               ),
             ),
           ),

@@ -198,6 +198,9 @@ class _PinPadState extends State<PinPad> {
 
 /// Shows a [PinPad] in a dialog. Completes with true once [onSubmit]
 /// accepted a PIN (returned null), false if cancelled.
+///
+/// Always in the built-in colours ([AppPalette.christmas]) and font, like the
+/// admin screen it guards, so a theme pack can't make it hard to use.
 Future<bool> showPinPad(
   BuildContext context, {
   required String title,
@@ -207,25 +210,28 @@ Future<bool> showPinPad(
     context: context,
     barrierDismissible: false,
     builder: (context) {
-      final palette = AppPalette.of(context);
-      return Dialog(
-        backgroundColor: palette.background,
-        shape: RoundedRectangleBorder(
-          side: BorderSide(color: palette.gold, width: 3),
-          borderRadius: const BorderRadius.all(Radius.circular(20)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: PinPad(
-            title: title,
-            onCancel: () => Navigator.of(context).pop(false),
-            onSubmit: (pin) async {
-              final error = await onSubmit(pin);
-              if (error == null && context.mounted) {
-                Navigator.of(context).pop(true);
-              }
-              return error;
-            },
+      const palette = AppPalette.christmas;
+      return PaletteScope(
+        palette: palette,
+        child: Dialog(
+          backgroundColor: palette.background,
+          shape: RoundedRectangleBorder(
+            side: BorderSide(color: palette.gold, width: 3),
+            borderRadius: const BorderRadius.all(Radius.circular(20)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: PinPad(
+              title: title,
+              onCancel: () => Navigator.of(context).pop(false),
+              onSubmit: (pin) async {
+                final error = await onSubmit(pin);
+                if (error == null && context.mounted) {
+                  Navigator.of(context).pop(true);
+                }
+                return error;
+              },
+            ),
           ),
         ),
       );
