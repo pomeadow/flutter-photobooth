@@ -7,6 +7,7 @@ import 'package:flutter_photobooth/services/composite_service.dart';
 import 'package:flutter_photobooth/services/sound_service.dart';
 import 'package:flutter_photobooth/theme/app_palette.dart';
 import 'package:flutter_photobooth/theme/theme_art.dart';
+import 'package:flutter_photobooth/widgets/icon_motion.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -153,6 +154,104 @@ void main() {
     });
   });
 
+  group('buttons', () {
+    test('colours per type; unset ones follow the theme', () async {
+      pack('btn', {
+        'theme.json': jsonEncode({
+          'colours': {'red': '#1E3A8A'},
+          'buttons': {
+            'forward': {
+              'fill': '#112233',
+              'text': '#FFFFFF',
+              'border': '#445566',
+            },
+            'back': {'text': '#778899'},
+          },
+        }),
+      });
+      final theme = await library.load('btn');
+      final main = theme.palette.forwardButton;
+      expect(main.fill, const Color(0xFF112233));
+      expect(main.text, const Color(0xFFFFFFFF));
+      expect(main.border, const Color(0xFF445566));
+      final quiet = theme.palette.backButton;
+      expect(quiet.text, const Color(0xFF778899));
+      expect(quiet.fill, theme.palette.background);
+      expect(theme.palette.red, const Color(0xFF1E3A8A));
+      expect(theme.warnings, isEmpty);
+    });
+
+    test('bad values → the theme\'s own + warnings', () async {
+      pack('bad', {
+        'theme.json': jsonEncode({
+          'buttons': {
+            'forward': {'fill': 'blue'},
+            'back': 7,
+          },
+        }),
+      });
+      final theme = await library.load('bad');
+      expect(theme.palette, AppPalette.christmas);
+      expect(theme.warnings, hasLength(2));
+
+      pack('bad2', {
+        'theme.json': jsonEncode({'buttons': []}),
+      });
+      expect((await library.load('bad2')).warnings, hasLength(1));
+    });
+
+    test('pictures must be 480×160', () async {
+      final dir = pack('pic', {
+        'buttons/forward.png': frameImage(480, 160),
+        'buttons/back.png': frameImage(300, 100),
+      });
+      final theme = await library.load('pic');
+      expect(
+        (theme.art.forwardButton as FileImage).file.path,
+        p.join(dir.path, 'buttons', 'forward.png'),
+      );
+      expect(theme.art.backButton, isNull);
+      expect(theme.warnings.single, contains('must be 480×160'));
+    });
+  });
+
+  group('button icons', () {
+    test('any size, with a motion per type', () async {
+      final dir = pack('icons', {
+        'buttons/forward_icon.png': frameImage(70, 90),
+        'theme.json': jsonEncode({
+          'buttons': {
+            'forward': {'iconAnimation': 'swing'},
+            'stepper': {'iconAnimation': 'Bounce'},
+          },
+        }),
+      });
+      final theme = await library.load('icons');
+      expect(
+        (theme.art.forwardIcon as FileImage).file.path,
+        p.join(dir.path, 'buttons', 'forward_icon.png'),
+      );
+      expect(theme.art.backIcon, isNull);
+      expect(theme.art.forwardMotion, IconMotion.swing);
+      expect(theme.art.backMotion, IconMotion.pulse, reason: 'default');
+      expect(theme.art.stepperMotion, IconMotion.bounce);
+      expect(theme.warnings, isEmpty);
+    });
+
+    test('an unknown motion → the default + a warning', () async {
+      pack('typo', {
+        'theme.json': jsonEncode({
+          'buttons': {
+            'forward': {'iconAnimation': 'wobble'},
+          },
+        }),
+      });
+      final theme = await library.load('typo');
+      expect(theme.art.forwardMotion, IconMotion.pulse);
+      expect(theme.warnings.single, contains('swing'));
+    });
+  });
+
   test('parseHex', () {
     expect(parseHex('#a12f35'), const Color(0xFFA12F35));
     expect(parseHex(' A12F35 '), const Color(0xFFA12F35));
@@ -226,23 +325,65 @@ void main() {
       expect((await library.load(null)).art.startLabel, 'START');
     });
 
+    test('stepperLabel: the caption; empty hides it; bad → built-in', () async {
+      for (final (id, value, want, warnings) in [
+        ('cap1', ' How many? ', 'How many?', 0),
+        ('cap2', '', '', 0),
+        ('cap3', 42, ThemeArt.defaultStepperLabel, 1),
+        ('cap4', 'x' * 61, ThemeArt.defaultStepperLabel, 1),
+      ]) {
+        pack(id, {
+          'theme.json': jsonEncode({'stepperLabel': value}),
+        });
+        final theme = await library.load(id);
+        expect(theme.art.stepperLabel, want, reason: '$value');
+        expect(theme.warnings, hasLength(warnings), reason: '$value');
+      }
+    });
+
     test('backgrounds keep their aspect ratio; jpg allowed', () async {
       final dir = pack('bg', {
         'background.jpg': frameImage(320, 180, jpg: true),
         'background_4x3.png': frameImage(400, 300),
       });
       final theme = await library.load('bg');
-      final variants = theme.art.titleBackground.variants;
+      final variants = theme.art.titleBackground!.variants;
       expect(variants.map((v) => v.file), [
         p.join(dir.path, 'background.jpg'),
         p.join(dir.path, 'background_4x3.png'),
       ]);
       expect(variants.map((v) => v.aspectRatio), [16 / 9, 4 / 3]);
       expect(
-        theme.art.titleBackground.forAspectRatio(1366 / 1024).file,
+        theme.art.titleBackground!.forAspectRatio(1366 / 1024).file,
         endsWith('background_4x3.png'),
       );
       expect(variants.first.image, isA<FileImage>());
+    });
+
+    test('background_screens: its own picture; plain without one', () async {
+      final dir = pack('screens', {
+        'background_screens.png': frameImage(320, 180),
+        'background_screens_4x3.jpg': frameImage(400, 300, jpg: true),
+      });
+      final theme = await library.load('screens');
+      expect(theme.art.screensBackground!.showWhole, isTrue);
+      expect(theme.art.screensBackground!.variants.map((v) => v.file), [
+        p.join(dir.path, 'background_screens.png'),
+        p.join(dir.path, 'background_screens_4x3.jpg'),
+      ]);
+      expect(theme.art.titleBackground, ThemeArt.builtIn.titleBackground);
+      expect(theme.warnings, isEmpty);
+
+      pack('titleonly', {'background.png': frameImage(320, 180)});
+      final plain = await library.load('titleonly');
+      expect(plain.art.screensBackground, isNull);
+      expect(plain.art.titleBackground!.showWhole, isFalse);
+
+      pack('badscreens', {'background_screens.png': 'nope'});
+      final bad = await library.load('badscreens');
+      expect(bad.art.screensBackground, isNull);
+      expect(bad.warnings.single, contains('background_screens.png'));
+      expect(ThemeArt.builtIn.screensBackground, isNull);
     });
 
     test(
@@ -357,7 +498,26 @@ void main() {
       final theme = await library.load('sounds');
       expect(theme.timerSound, p.join(dir.path, 'sounds', 'timer.mp3'));
       expect(theme.shutterSound, p.join(dir.path, 'sounds', 'shutter.wav'));
+      expect(theme.buttonSounds, isEmpty, reason: 'none given');
     });
+
+    test(
+      'button sounds: forward, back, stepper, select; none built in',
+      () async {
+        final dir = pack('buttons', {
+          'sounds/stepper.m4a': [1, 2, 3],
+          'sounds/back.wav': [1, 2, 3],
+          'sounds/select.mp3': [1, 2, 3],
+        });
+        final theme = await library.load('buttons');
+        expect(theme.buttonSounds, {
+          ButtonSound.stepper: p.join(dir.path, 'sounds', 'stepper.m4a'),
+          ButtonSound.back: p.join(dir.path, 'sounds', 'back.wav'),
+          ButtonSound.select: p.join(dir.path, 'sounds', 'select.mp3'),
+        });
+        expect((await library.loadBuiltIn()).buttonSounds, isEmpty);
+      },
+    );
   });
 
   group('font', () {
@@ -674,9 +834,6 @@ void main() {
     test('copies the built-in look into a new, uniquely named pack', () async {
       final bundle = FakeBundle({
         ...legacyFrameBundle().files,
-        for (final v in ThemeArt.builtIn.titleBackground.variants)
-          v.asset!: frameImage(16, 9),
-        ThemeArt.timerAsset: frameImage(474, 720),
         ThemeArt.instructionsAsset: frameImage(30, 20),
         SoundService.timerAsset: [1],
         SoundService.shutterAsset: [2],
@@ -697,13 +854,10 @@ void main() {
           .toSet();
       expect(files, {
         'theme.json',
-        'background.png',
-        'background_4x3.png',
         'frames/photo_frame_horizontal_01.png',
         'frames/photo_frame_vertical_01.png',
         'frames/photo_frame_horizontal_01.json',
         'frames/photo_frame_vertical_01.json',
-        'buttons/timer.png',
         'instructions.png',
         'sounds/timer.m4a',
         'sounds/shutter.m4a',

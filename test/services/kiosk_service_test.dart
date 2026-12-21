@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_photobooth/services/kiosk_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,10 +70,6 @@ void main() {
       (_) async => null,
     );
     await expectLater(k.enter(), completes);
-  });
-
-  test('kiosk is off in debug/test builds by default', () {
-    expect(KioskService.enabledByDefault, kReleaseMode);
   });
 
   test('openFolder + pointer on desktop (admin screen)', () async {

@@ -32,9 +32,14 @@ class BackgroundVariant {
 /// 4:3 original on iPad.
 class AppBackground {
   /// [variants] must not be empty.
-  const AppBackground(this.variants);
+  const AppBackground(this.variants, {this.showWhole = false});
 
   final List<BackgroundVariant> variants;
+
+  /// Show the whole picture, from the top of the screen, rather than filling
+  /// the screen and cropping what doesn't fit. For artwork in the corners; any
+  /// leftover strip shows the plain background colour.
+  final bool showWhole;
 
   /// The variant best matching a screen of [aspectRatio] (width ÷ height).
   BackgroundVariant forAspectRatio(double aspectRatio) {
@@ -76,7 +81,7 @@ class AppBackgrounds {
 /// 2. Optional [background] image — the variant closest to the screen's
 ///    aspect ratio — cover-fit over the **whole screen** (not just the
 ///    canvas), so letterbox bars on non-16:9 screens (e.g. iPad 4:3) show the
-///    image instead of empty space.
+///    image instead of empty space. [AppBackground.showWhole] never crops.
 /// 3. The [child], centred and scaled to fit (contain) — never cropped.
 class DesignCanvas extends StatelessWidget {
   const DesignCanvas({super.key, required this.child, this.background});
@@ -108,7 +113,10 @@ class DesignCanvas extends StatelessWidget {
                 return Image(
                   // Sources are ~4K; decode smaller to save memory (iPad).
                   image: ResizeImage(variant.image, width: 2560),
-                  fit: BoxFit.cover,
+                  fit: background.showWhole ? BoxFit.contain : BoxFit.cover,
+                  alignment: background.showWhole
+                      ? Alignment.topCenter
+                      : Alignment.center,
                   filterQuality: FilterQuality.medium,
                 );
               },

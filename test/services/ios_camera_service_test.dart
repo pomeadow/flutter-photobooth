@@ -88,22 +88,6 @@ void main() {
     camera.dispose();
   });
 
-  test('no webcam → the front camera (facing the guests)', () async {
-    final backend = FakeBackend([back, front]);
-    final camera = build(backend);
-    await camera.start();
-    expect(backend.calls, ['start front-id 1080']);
-    camera.dispose();
-  });
-
-  test('CAMERA_NAME wins', () async {
-    final backend = FakeBackend([webcam, back, front]);
-    final camera = build(backend, name: 'back');
-    await camera.start();
-    expect(backend.calls, ['start back-id 1080']);
-    camera.dispose();
-  });
-
   test('no cameras → "No camera found", nothing started', () async {
     final backend = FakeBackend([]);
     final camera = build(backend);

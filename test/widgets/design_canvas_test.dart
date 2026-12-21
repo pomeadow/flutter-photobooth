@@ -22,43 +22,40 @@ void main() {
     });
   }
 
-  group('background variant by screen shape', () {
-    const bg = AppBackgrounds.solid;
-
-    test('16:9 screens get the 16:9 export', () {
-      expect(bg.forAspectRatio(1920 / 1080).aspectRatio, closeTo(16 / 9, 1e-9));
-      // A 16:10 MacBook (1.60) is closer to the 1.63 original, which crops
-      // less there (only a sliver at the sides, logo intact).
-      expect(bg.forAspectRatio(1.6).asset, 'assets/ui/background_solid.png');
-    });
-
-    test('4:3 iPad gets the original 1.63:1 image', () {
-      expect(
-        bg.forAspectRatio(1366 / 1024).asset,
-        'assets/ui/background_solid.png',
-      );
-    });
-
-    for (final (screen, expected) in const [
-      (Size(1920, 1080), 'assets/ui/background_solid-1920x1080.png'),
-      (Size(1366, 1024), 'assets/ui/background_solid.png'),
-    ]) {
-      testWidgets('DesignCanvas shows $expected on $screen', (tester) async {
-        tester.view.physicalSize = screen;
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-
-        await tester.pumpWidget(
-          const MaterialApp(
-            home: DesignCanvas(background: bg, child: SizedBox()),
-          ),
-        );
-        final image = tester.widget<Image>(find.byType(Image)).image;
-        expect(
-          ((image as ResizeImage).imageProvider as AssetImage).assetName,
-          expected,
-        );
-      });
-    }
+  test('each screen gets the variant closest to its shape', () {
+    const bg = AppBackground([
+      BackgroundVariant('wide.png', 16 / 9),
+      BackgroundVariant('ipad.png', 4 / 3),
+    ]);
+    expect(bg.forAspectRatio(1920 / 1080).asset, 'wide.png');
+    expect(bg.forAspectRatio(1366 / 1024).asset, 'ipad.png');
+    expect(bg.forAspectRatio(1.6).asset, 'wide.png');
   });
+
+  // A 16:10 MacBook: filling it would cut both sides of a 16:9 picture.
+  for (final (whole, fit, alignment) in const [
+    (true, BoxFit.contain, Alignment.topCenter),
+    (false, BoxFit.cover, Alignment.center),
+  ]) {
+    testWidgets('showWhole: $whole on a 16:10 screen', (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DesignCanvas(
+            background: AppBackground(
+              AppBackgrounds.solid.variants,
+              showWhole: whole,
+            ),
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      final image = tester.widget<Image>(find.byType(Image));
+      expect(image.fit, fit);
+      expect(image.alignment, alignment);
+    });
+  }
 }

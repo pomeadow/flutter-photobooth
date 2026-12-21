@@ -105,7 +105,15 @@ class GifService {
     required bool loopForever,
   }) {
     // repeat 0 = loop forever (NETSCAPE2.0 loop count 0).
-    final encoder = img.GifEncoder(delay: delayCentiseconds, repeat: 0);
+    // No dithering: it scattered red/green/blue specks over skin and bright
+    // areas. Without it, octree colours keep small details (lights, eyes)
+    // better than the default neural ones.
+    final encoder = img.GifEncoder(
+      delay: delayCentiseconds,
+      repeat: 0,
+      quantizerType: img.QuantizerType.octree,
+      dither: img.DitherKernel.none,
+    );
     final images = [
       for (final rgba in frames)
         img.Image.fromBytes(

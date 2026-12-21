@@ -82,6 +82,8 @@ void main() {
     bool autoStart = true,
     bool showCaptureButton = true,
     void Function()? onRearm,
+    int? timerSoundAt,
+    int? gestureCountdown,
   }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
@@ -107,6 +109,8 @@ void main() {
           palms: palms == null ? null : PalmWatch(palms, rearm: onRearm),
           autoStart: autoStart,
           showCaptureButton: showCaptureButton,
+          timerSoundAt: timerSoundAt ?? 3,
+          gestureCountdown: gestureCountdown ?? 2,
         ),
       ),
     );
@@ -122,9 +126,33 @@ void main() {
     }
   }
 
-  testWidgets('full flow: 10 s, then 5 s ×3 → 4 photos → onDone', (
+  testWidgets('Back and Capture are as tall as the plain photo counter', (
     tester,
   ) async {
+    await pumpScreen(tester);
+    final counter = tester.getRect(
+      find
+          .ancestor(
+            of: find.text('Photos: 0 / 4'),
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+    expect(counter.height, BadgeLabel.counterHeight);
+    for (final label in ['Back', 'Capture']) {
+      final button = tester.renderObject<RenderBox>(
+        find.ancestor(of: find.text(label), matching: find.byType(TextButton)),
+      );
+      expect(button.size.height, BadgeLabel.counterHeight, reason: label);
+    }
+    Rect rect(String label) => tester.getRect(
+      find.ancestor(of: find.text(label), matching: find.byType(TextButton)),
+    );
+    expect(rect('Back').left, closeTo(30, 0.5), reason: 'at the left edge');
+    expect(rect('Capture').right, closeTo(1890, 0.5), reason: 'right edge');
+  });
+
+  testWidgets('full flow: 10 s each ×4 → 4 photos → onDone', (tester) async {
     await pumpScreen(tester);
     expect(find.text('10'), findsOneWidget);
     expect(find.text('Photos: 0 / 4'), findsOneWidget);
@@ -133,10 +161,10 @@ void main() {
     await settleCapture(tester);
     expect(saved, [1]);
     expect(find.text('Photos: 1 / 4'), findsOneWidget);
-    expect(find.text('5'), findsOneWidget, reason: 'next countdown is 5 s');
+    expect(find.text('10'), findsOneWidget, reason: 'next countdown is 10 s');
 
     for (var i = 0; i < 3; i++) {
-      await seconds(tester, 5);
+      await seconds(tester, 10);
       await settleCapture(tester);
     }
     expect(saved, [1, 2, 3, 4]);
@@ -154,14 +182,14 @@ void main() {
     );
   });
 
-  testWidgets('bells at 4 s left; shutter on capture', (tester) async {
+  testWidgets('timer sound at 3 s left; shutter on capture', (tester) async {
     await pumpScreen(tester);
-    await seconds(tester, 5); // ticks 10…5
+    await seconds(tester, 6); // ticks 10…4
     expect(soundLog, isEmpty);
-    await seconds(tester, 1); // tick 4
+    await seconds(tester, 1); // tick 3
     expect(soundLog, ['timer.m4a play']);
 
-    await seconds(tester, 4);
+    await seconds(tester, 3);
     await settleCapture(tester);
     expect(soundLog, contains('shutter.m4a play'));
   });
@@ -177,16 +205,16 @@ void main() {
     expect(find.text('Starting camera…'), findsNothing);
   });
 
-  testWidgets('failed capture → message and retry after 5 s', (tester) async {
+  testWidgets('failed capture → message and retry after 10 s', (tester) async {
     await pumpScreen(tester);
     camera.failNext = true;
     await seconds(tester, 10);
     await tester.pump();
     expect(find.textContaining("let's try that again"), findsOneWidget);
     expect(saved, isEmpty);
-    expect(find.text('5'), findsOneWidget);
+    expect(find.text('10'), findsOneWidget);
 
-    await seconds(tester, 5);
+    await seconds(tester, 10);
     await settleCapture(tester);
     expect(saved, [1]);
     expect(find.textContaining("let's try"), findsNothing);
@@ -218,7 +246,7 @@ void main() {
     expect(find.textContaining("Couldn't save"), findsOneWidget);
     expect(find.text('Photos: 0 / 4'), findsOneWidget);
 
-    await seconds(tester, 5);
+    await seconds(tester, 10);
     await settleCapture(tester);
     expect(find.text('Photos: 1 / 4'), findsOneWidget);
   });
@@ -231,10 +259,10 @@ void main() {
     await tester.tap(find.text('Capture'));
     await settleCapture(tester);
     expect(saved, [1]);
-    expect(find.text('5'), findsOneWidget);
+    expect(find.text('10'), findsOneWidget);
 
-    // The cancelled 10 s countdown must not fire an extra capture.
-    await seconds(tester, 4);
+    // The cancelled first countdown must not fire an extra capture.
+    await seconds(tester, 9);
     expect(saved, [1]);
     await seconds(tester, 1);
     await settleCapture(tester);
@@ -280,41 +308,59 @@ void main() {
 
     int bells() => soundLog.where((l) => l == 'timer.m4a play').length;
 
-    testWidgets('a palm cuts the 10 s countdown to 3 s and starts the bells', (
+    testWidgets(
+      'a palm cuts the 10 s countdown to 2 s and plays the sound once',
+      (tester) async {
+        await pumpScreen(tester, palms: palms.stream);
+        await seconds(tester, 2); // 8 left
+        expect(find.text('8'), findsOneWidget);
+
+        await palm(tester);
+        expect(find.text('2'), findsOneWidget);
+        expect(bells(), 1, reason: 'a 2 s countdown never reaches tick 3');
+
+        await seconds(tester, 2);
+        await settleCapture(tester);
+        expect(saved, [1]);
+        expect(find.text('10'), findsOneWidget, reason: 'auto-start goes on');
+        expect(bells(), 1);
+      },
+    );
+
+    testWidgets('a sound already playing is not restarted', (tester) async {
+      await pumpScreen(tester, palms: palms.stream, timerSoundAt: 5);
+      await seconds(tester, 6); // 4 left; the sound started at 5
+      expect(bells(), 1);
+      await palm(tester);
+      expect(find.text('2'), findsOneWidget);
+      expect(bells(), 1);
+    });
+
+    testWidgets('a palm countdown that reaches the sound plays it once', (
       tester,
     ) async {
-      await pumpScreen(tester, palms: palms.stream);
+      await pumpScreen(
+        tester,
+        palms: palms.stream,
+        timerSoundAt: 3,
+        gestureCountdown: 3,
+      );
       await seconds(tester, 2); // 8 left
-      expect(find.text('8'), findsOneWidget);
-
       await palm(tester);
       expect(find.text('3'), findsOneWidget);
-      expect(bells(), 1, reason: 'a 3 s countdown never reaches tick 4');
-
-      await seconds(tester, 3);
-      await settleCapture(tester);
-      expect(saved, [1]);
-      expect(find.text('5'), findsOneWidget, reason: 'auto-start goes on');
-      expect(bells(), 1);
+      expect(bells(), 1, reason: 'from the tick, not also from the palm');
     });
 
-    testWidgets('bells already playing are not restarted', (tester) async {
-      await pumpScreen(tester, palms: palms.stream);
-      await seconds(tester, 6); // tick 4: bells start
-      expect(bells(), 1);
-      await palm(tester);
-      expect(find.text('3'), findsOneWidget);
-      expect(bells(), 1);
-    });
-
-    testWidgets('at 3 s or less a palm changes nothing', (tester) async {
+    testWidgets('at 2 s or less a palm changes nothing', (tester) async {
       await pumpScreen(tester, palms: palms.stream);
       await seconds(tester, 8); // 2 left
       await palm(tester);
       expect(find.text('2'), findsOneWidget);
+      await seconds(tester, 1);
+      expect(find.text('1'), findsOneWidget, reason: 'not restarted');
     });
 
-    testWidgets('autoStart off: waits with a hint; a palm starts 3 s', (
+    testWidgets('autoStart off: waits with a hint; a palm starts 2 s', (
       tester,
     ) async {
       await pumpScreen(tester, palms: palms.stream, autoStart: false);
@@ -324,9 +370,9 @@ void main() {
       expect(find.byType(BadgeLabel), findsOneWidget, reason: 'counter only');
 
       await palm(tester);
-      expect(find.text('3'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
       expect(find.textContaining('open hand'), findsNothing);
-      await seconds(tester, 3);
+      await seconds(tester, 2);
       await settleCapture(tester);
       expect(saved, [1]);
 
@@ -335,7 +381,7 @@ void main() {
       expect(find.textContaining('open hand'), findsOneWidget);
       for (var i = 0; i < 3; i++) {
         await palm(tester);
-        await seconds(tester, 3);
+        await seconds(tester, 2);
         await settleCapture(tester);
       }
       expect(saved, [1, 2, 3, 4]);
@@ -347,7 +393,7 @@ void main() {
       await pumpScreen(tester, palms: palms.stream, onRearm: () => rearms++);
       expect(rearms, 1, reason: 'first countdown');
       for (var i = 0; i < 3; i++) {
-        await seconds(tester, i == 0 ? 10 : 5);
+        await seconds(tester, 10);
         await settleCapture(tester);
       }
       expect(saved, [1, 2, 3]);
@@ -365,7 +411,7 @@ void main() {
         onRearm: () => rearms++,
       );
       await palm(tester);
-      await seconds(tester, 3);
+      await seconds(tester, 2);
       await settleCapture(tester);
       expect(saved, [1]);
       expect(rearms, 1, reason: 'after the photo, waiting again');
@@ -401,7 +447,7 @@ void main() {
       await palm(tester);
       await settleCapture(tester);
       expect(saved, [1]);
-      expect(find.text('5'), findsOneWidget, reason: 'normal next countdown');
+      expect(find.text('10'), findsOneWidget, reason: 'normal next countdown');
     });
 
     testWidgets('a palm before the camera is ready is ignored', (tester) async {
@@ -412,7 +458,7 @@ void main() {
         autoStart: false,
       );
       await palm(tester);
-      expect(find.text('3'), findsNothing);
+      expect(find.text('2'), findsNothing);
     });
 
     testWidgets('the ring shows while a palm is held, hides at 0', (

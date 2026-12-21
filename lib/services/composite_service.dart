@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 
@@ -46,7 +47,12 @@ class CompositeService {
     if (photoPaths.isEmpty) {
       throw ArgumentError.value(photoPaths, 'photoPaths', 'must not be empty');
     }
+    // Debug-only timings (see the end of this method).
+    final clock = Stopwatch()..start();
     final frame = await _frame(template);
+    final frameMs = clock.elapsedMilliseconds;
+    var photosMs = 0;
+    var decoded = 0;
     final width = frame.width;
     final height = frame.height;
 
@@ -64,7 +70,11 @@ class CompositeService {
     for (var i = 0; i < template.slots.length; i++) {
       final slot = template.slots[i];
       final path = photoPaths[i % photoPaths.length];
+      final before = clock.elapsedMilliseconds;
+      final cachedBefore = _photos.length;
       final photo = await _photo(path, slot.width, slot.height);
+      photosMs += clock.elapsedMilliseconds - before;
+      if (_photos.length > cachedBefore) decoded++;
       final filter = filters[path];
       final look = filter?.colorFilter;
       final rect = Rect.fromLTWH(
@@ -91,10 +101,22 @@ class CompositeService {
     }
 
     final picture = recorder.endRecording();
+    final rasterStart = clock.elapsedMilliseconds;
     try {
       return await picture.toImage(width, height);
     } finally {
       picture.dispose();
+      if (kDebugMode) {
+        final looks = {for (final f in filters.values) f.id};
+        debugPrint(
+          'Compose ${template.name} [${looks.isEmpty ? 'original' : looks.join(',')}]: '
+          '${clock.elapsedMilliseconds} ms = frame $frameMs, '
+          'photos $photosMs ($decoded decoded, '
+          '${template.slots.length - decoded} cached), '
+          'raster ${clock.elapsedMilliseconds - rasterStart} '
+          '(${width}x$height)',
+        );
+      }
     }
   }
 

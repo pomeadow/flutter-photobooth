@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_photobooth/config/photo_filters.dart';
 import 'package:flutter_photobooth/screens/filter_screen.dart';
+import 'package:flutter_photobooth/services/sound_service.dart';
+import 'package:flutter_photobooth/widgets/button_sound_scope.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,6 +15,7 @@ const photos = ['p1.jpg', 'p2.jpg', 'p3.jpg', 'p4.jpg'];
 void main() {
   late List<PhotoFilter> nexts;
   late int startOvers;
+  late List<ButtonSound> sounds;
 
   Future<void> pumpScreen(
     WidgetTester tester, {
@@ -24,15 +27,19 @@ void main() {
     addTearDown(tester.view.reset);
     nexts = [];
     startOvers = 0;
+    sounds = [];
     await tester.pumpWidget(
-      MaterialApp(
-        home: FilterScreen(
-          photoPaths: photos,
-          initial: initial,
-          filters: filters,
-          imageFor: (_) => MemoryImage(Uint8List.fromList(kTransparentImage)),
-          onNext: nexts.add,
-          onStartOver: () => startOvers++,
+      ButtonSoundScope(
+        onPlay: sounds.add,
+        child: MaterialApp(
+          home: FilterScreen(
+            photoPaths: photos,
+            initial: initial,
+            filters: filters,
+            imageFor: (_) => MemoryImage(Uint8List.fromList(kTransparentImage)),
+            onNext: nexts.add,
+            onStartOver: () => startOvers++,
+          ),
         ),
       ),
     );
@@ -76,6 +83,13 @@ void main() {
     expect(tester.takeException(), isNull, reason: 'no overflow at 1080p');
   });
 
+  testWidgets('a look tile plays the select sound', (tester) async {
+    await pumpScreen(tester);
+    await tester.tap(look(PhotoFilter.film));
+    await tester.tap(look(PhotoFilter.film));
+    expect(sounds, [ButtonSound.select, ButtonSound.select]);
+  });
+
   testWidgets('tapping a look selects it and filters every photo', (
     tester,
   ) async {
@@ -103,7 +117,7 @@ void main() {
         matching: find.byKey(const Key('film-grain')),
       ),
       findsNothing,
-      reason: 'only Film has grain',
+      reason: 'Sepia has no grain',
     );
 
     await tester.tap(look(PhotoFilter.original));
@@ -113,10 +127,10 @@ void main() {
 
   testWidgets('Next reports the chosen look', (tester) async {
     await pumpScreen(tester);
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('Next: Choose Template'));
     await tester.tap(look(PhotoFilter.blackAndWhite));
     await tester.pump();
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('Next: Choose Template'));
     expect(nexts, [PhotoFilter.original, PhotoFilter.blackAndWhite]);
   });
 
@@ -134,6 +148,10 @@ void main() {
   testWidgets('Start Over', (tester) async {
     await pumpScreen(tester);
     await tester.tap(find.text('Start Over'));
+    await tester.pumpAndSettle();
+    expect(startOvers, 0, reason: 'asks first');
+    await tester.tap(find.byKey(const Key('confirm-start-over')));
+    await tester.pumpAndSettle();
     expect(startOvers, 1);
     expect(nexts, isEmpty);
   });

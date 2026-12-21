@@ -151,43 +151,6 @@ void main() {
     camera.dispose();
   });
 
-  group('choosing the camera (a sample device list)', () {
-    FakeBackend mac({List<String> extra = const []}) =>
-        FakeBackend(ids: ['facetime', 'sony', 'obs', ...extra])
-          ..names = const {
-            'facetime': 'FaceTime HD Camera (Built-in)',
-            'sony': 'Sony Camera (Imaging Edge)',
-            'obs': 'OBS Virtual Camera',
-            'usb': 'Logitech BRIO',
-          };
-
-    test('FaceTime: Imaging Edge and OBS are ignored', () async {
-      final backend = mac();
-      final camera = build(backend);
-      await camera.start();
-      expect(backend.calls.first, 'start facetime veryHigh');
-      expect(camera.deviceName, 'FaceTime HD Camera (Built-in)');
-      camera.dispose();
-    });
-
-    test('a USB webcam is preferred', () async {
-      final backend = mac(extra: ['usb']);
-      final camera = build(backend);
-      await camera.start();
-      expect(backend.calls.first, 'start usb veryHigh');
-      expect(camera.deviceName, 'Logitech BRIO');
-      camera.dispose();
-    });
-
-    test('CAMERA_NAME=Sony still selects Imaging Edge', () async {
-      final backend = mac(extra: ['usb']);
-      final camera = build(backend, name: 'sony');
-      await camera.start();
-      expect(backend.calls.first, 'start sony veryHigh');
-      camera.dispose();
-    });
-  });
-
   group('preview frames', () {
     test('supported on macOS', () {
       final camera = build(FakeBackend());

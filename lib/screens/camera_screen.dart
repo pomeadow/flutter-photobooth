@@ -12,13 +12,13 @@ import '../widgets/badge_label.dart';
 import '../widgets/design_canvas.dart';
 import '../widgets/flash_overlay.dart';
 import '../widgets/themed_button.dart';
-import '../widgets/tree_timer.dart';
+import '../widgets/camera_timer.dart';
 
 /// Live mirrored preview, countdown, and automatic capture of
 /// [photosToTake] photos.
 ///
 /// Port of py-photobooth `ui/camera_screen.py`:
-/// - first countdown [firstCountdown] (10 s), then [nextCountdown] (5 s)
+/// - first countdown [firstCountdown] (10 s), then [nextCountdown] (10 s)
 /// - the timer sound at [timerSoundAt] (3) seconds left
 /// - at zero: capture, flash, stop the timer sound, shutter, save; after the last photo
 ///   → [onDone]
@@ -88,7 +88,8 @@ class CameraScreen extends StatefulWidget {
   /// photos.
   final bool autoStart;
 
-  /// The countdown a palm starts or cuts down to.
+  /// The countdown a palm starts or cuts down to (2 s). A palm only acts
+  /// while more than this is left.
   final int gestureCountdown;
 
   @override
@@ -186,9 +187,9 @@ class _CameraScreenState extends State<CameraScreen> {
   }
 
   /// Starts the [CameraScreen.gestureCountdown], or cuts the running one down
-  /// to it. The timer sound plays at [CameraScreen.timerSoundAt] seconds left, which a
-  /// short countdown never reaches, so start them here unless they already
-  /// play.
+  /// to it. The timer sound plays at [CameraScreen.timerSoundAt] seconds
+  /// left; a countdown shorter than that never reaches it, so the sound is
+  /// started here then, unless it already plays.
   void _palmShortcut() {
     final remaining = _countdown.remaining;
     final timerPlaying =
@@ -199,7 +200,8 @@ class _CameraScreenState extends State<CameraScreen> {
       _notice = null;
       _countdown.start(widget.gestureCountdown);
     });
-    if (!timerPlaying) unawaited(widget.sounds.playTimer());
+    final reachesSound = widget.gestureCountdown >= widget.timerSoundAt;
+    if (!timerPlaying && !reachesSound) unawaited(widget.sounds.playTimer());
   }
 
   /// Manual Capture button: shoot now, cancelling the countdown.
@@ -276,11 +278,11 @@ class _CameraScreenState extends State<CameraScreen> {
     return Scaffold(
       body: DesignCanvas(
         child: Padding(
-          padding: const EdgeInsets.all(30),
+          padding: const EdgeInsets.fromLTRB(30, 30, 30, 20),
           child: Column(
             children: [
               SizedBox(height: 160, child: _topBar(status)),
-              const SizedBox(height: 20),
+              const SizedBox(height: 30),
               Expanded(child: _preview(context, status)),
             ],
           ),
@@ -289,17 +291,22 @@ class _CameraScreenState extends State<CameraScreen> {
     );
   }
 
-  /// Python: Back (1) | counter (2) | timer (2) | Capture (1).
+  /// Back | counter | timer | Capture (Python: 1:2:2:1; wider sides here, so
+  /// the buttons keep their size), with the buttons at the outer edges.
   Widget _topBar(CameraStatus status) {
     return Row(
       children: [
         Expanded(
-          child: Center(
-            child: ThemedButton(label: 'Back', onPressed: _back),
+          flex: 2,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: _barButton(
+              ThemedButton(label: 'Back', back: true, onPressed: _back),
+            ),
           ),
         ),
         Expanded(
-          flex: 2,
+          flex: 3,
           child: Center(
             // Taller than the 160 px bar, like the timer tree.
             child: OverflowBox(
@@ -312,34 +319,39 @@ class _CameraScreenState extends State<CameraScreen> {
           ),
         ),
         Expanded(
-          flex: 2,
+          flex: 3,
           child: Center(
             child: ListenableBuilder(
               listenable: _countdown,
               builder: (context, _) {
                 final remaining = _countdown.remaining;
-                if (remaining == null) return const SizedBox.shrink();
+                // At 0 the photo is being taken: no number.
+                if (remaining == null || remaining == 0) {
+                  return const SizedBox.shrink();
+                }
                 // Taller than the 160 px bar: it overhangs into the margin
                 // above and the gap below, without pushing the preview down.
                 return OverflowBox(
                   maxHeight: 220,
-                  child: TreeTimer(
-                    seconds: remaining == 0 ? null : remaining,
-                    height: 220,
-                  ),
+                  child: CameraTimer(seconds: remaining, height: 220),
                 );
               },
             ),
           ),
         ),
         Expanded(
-          child: Center(
+          flex: 2,
+          child: Align(
+            alignment: Alignment.centerRight,
             child: widget.showCaptureButton
-                ? ThemedButton(
-                    label: 'Capture',
-                    onPressed: status is CameraReady && !_capturing
-                        ? _captureNow
-                        : null,
+                ? _barButton(
+                    ThemedButton(
+                      label: 'Capture',
+                      instant: true,
+                      onPressed: status is CameraReady && !_capturing
+                          ? _captureNow
+                          : null,
+                    ),
                   )
                 : const SizedBox.shrink(),
           ),
@@ -347,6 +359,13 @@ class _CameraScreenState extends State<CameraScreen> {
       ],
     );
   }
+
+  /// A button as tall as the plain photo counter; shrinks only if its label
+  /// is too wide for the bar.
+  Widget _barButton(ThemedButton button) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: SizedBox(height: BadgeLabel.counterHeight, child: button),
+  );
 
   Widget _preview(BuildContext context, CameraStatus status) {
     return Stack(

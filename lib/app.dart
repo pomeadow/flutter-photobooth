@@ -32,6 +32,7 @@ import 'services/session_service.dart';
 import 'services/sound_service.dart';
 import 'theme/app_palette.dart';
 import 'theme/theme_art.dart';
+import 'widgets/button_sound_scope.dart';
 
 /// Which camera to open by name, e.g. `--dart-define=CAMERA_NAME=Logitech`
 /// (case-insensitive substring). Unset → the automatic choice in
@@ -68,21 +69,26 @@ CameraService createCamera() {
 /// the margins the printer needs); when given, it is what gets printed, while
 /// the saved file (and the Drive download) stays [sheet], the version the
 /// guest saw on screen.
+///
+/// [onSaved] gets the saved file and its bytes **before** printing starts, so
+/// the upload happens even when the print fails.
 Future<File> saveAndPrint({
   required ui.Image sheet,
   required int prints,
   required CompositeService composer,
   required SessionService session,
   required PrinterService printer,
-  ui.Image? printSheet,
+  FutureOr<ui.Image>? printSheet,
   String? name,
+  void Function(File file, Uint8List png)? onSaved,
 }) async {
   final png = await composer.encodePng(sheet);
   final file = await session.saveFinalComposite(png);
+  onSaved?.call(file, png);
   final job = file.uri.pathSegments.last.replaceAll('.png', '');
   final toPrint = printSheet == null
       ? png
-      : await composer.encodePng(printSheet);
+      : await composer.encodePng(await printSheet);
   await printer.printSheet(toPrint, prints: prints, jobName: job, name: name);
   return file;
 }
@@ -390,6 +396,7 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
     await widget.sounds.load(
       timer: theme.timerSound,
       shutter: theme.shutterSound,
+      buttons: theme.buttonSounds,
     );
     widget.composer.clearCache();
     if (!mounted) return;
@@ -515,14 +522,16 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
     final printVersion = selection.template.printVersion;
     final printSheet = printVersion == null
         ? null
-        : await widget.composer.compose(
+        : widget.composer.compose(
             printVersion,
             selection.photos,
             filters: _lookFor(selection.photos),
           );
-    final File file;
+    // Awaited in saveAndPrint, after the save: if it fails, the guest's sheet
+    // is still saved and uploaded.
+    printSheet?.ignore();
     try {
-      file = await saveAndPrint(
+      await saveAndPrint(
         sheet: sheet,
         printSheet: printSheet,
         prints: prints,
@@ -530,16 +539,22 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
         session: widget.session,
         printer: widget.printer,
         name: name,
+        onSaved: (file, png) => _uploadSheet(file, png, session),
       );
     } finally {
-      printSheet?.dispose();
+      printSheet?.then((image) => image.dispose()).ignore();
     }
+  }
+
+  /// Uploads a saved sheet in the background, whatever the printer does.
+  /// Failures are only logged.
+  void _uploadSheet(File file, Uint8List png, Session? session) {
     final drive = widget.drive;
     if (drive == null || session == null) return;
     unawaited(
       drive
           .upload(
-            await file.readAsBytes(),
+            png,
             name: p.basename(file.path),
             session: p.basename(session.folder.path),
             contentType: 'image/png',
@@ -552,25 +567,45 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
   }
 
   Future<ui.Image> _buildPreview(FrameTemplate t, List<String> photos) async {
+    final clock = Stopwatch()..start();
     final composite = await widget.composer.compose(
       t,
       photos,
       filters: _lookFor(photos),
     );
     // Frames whose two strips differ show the whole sheet.
-    if (t.layout.previewFull) return composite;
+    if (t.layout.previewFull) {
+      _logPreview(t, clock);
+      return composite;
+    }
     try {
       return await widget.composer.previewStrip(composite);
     } finally {
       composite.dispose();
+      _logPreview(t, clock);
     }
   }
+
+  /// Debug-only: how long a selection-screen preview took, start to finish
+  /// (the `Compose` line before it has the split).
+  void _logPreview(FrameTemplate t, Stopwatch clock) {
+    if (!kDebugMode) return;
+    debugPrint(
+      'Preview: ${t.name} · ${_look.id} · ${clock.elapsedMilliseconds} ms',
+    );
+  }
+
+  void _playButton(ButtonSound sound) =>
+      unawaited(widget.sounds.playButton(sound));
 
   @override
   Widget build(BuildContext context) {
     return PaletteScope(
       palette: _palette,
-      child: ThemeArtScope(art: _art, child: _app()),
+      child: ThemeArtScope(
+        art: _art,
+        child: ButtonSoundScope(onPlay: _playButton, child: _app()),
+      ),
     );
   }
 

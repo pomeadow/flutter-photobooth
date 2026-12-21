@@ -52,6 +52,59 @@ void main() {
     }
   });
 
+  test('finds transparent windows (any colour stored under them)', () {
+    final image = img.Image(width: 1200, height: 1800, numChannels: 4)
+      ..clear(img.ColorRgba8(22, 45, 62, 255));
+    for (final s in strip) {
+      img.fillRect(
+        image,
+        x1: s[0],
+        y1: s[1],
+        x2: s[0] + s[2] - 1,
+        y2: s[1] + s[3] - 1,
+        color: img.ColorRgba8(0, 0, 0, 0), // see-through, black underneath
+        alphaBlend: false, // replace the pixels, don't blend nothing over them
+      );
+    }
+    final found = detectSlotsSync(img.encodePng(image))!;
+    expect(found.photos, 4);
+    expect(found.slots, strip);
+  });
+
+  test('transparent windows on a white background: only the windows', () {
+    // Like the user's mock: near-white paper, transparent windows.
+    final image = img.Image(width: 1200, height: 1800, numChannels: 4)
+      ..clear(img.ColorRgba8(253, 254, 255, 255));
+    for (final s in strip) {
+      img.fillRect(
+        image,
+        x1: s[0],
+        y1: s[1],
+        x2: s[0] + s[2] - 1,
+        y2: s[1] + s[3] - 1,
+        color: img.ColorRgba8(0, 0, 0, 0),
+        alphaBlend: false,
+      );
+    }
+    final found = detectSlotsSync(img.encodePng(image))!;
+    expect(found.slots, strip);
+    expect(found.photos, 4);
+  });
+
+  test('black windows are not windows', () {
+    final image = img.Image(width: 1200, height: 1800)
+      ..clear(img.ColorRgb8(22, 45, 62));
+    img.fillRect(
+      image,
+      x1: 40,
+      y1: 80,
+      x2: 539,
+      y2: 409,
+      color: img.ColorRgb8(0, 0, 0),
+    );
+    expect(detectSlotsSync(img.encodePng(image)), isNull);
+  });
+
   test('no windows or not an image → null', () {
     expect(detectSlotsSync(frameWithWindows([])), isNull);
     expect(detectSlotsSync(Uint8List.fromList([1, 2, 3])), isNull);

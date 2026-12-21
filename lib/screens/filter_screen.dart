@@ -1,11 +1,20 @@
+import 'dart:async';
 import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/scheduler.dart';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../config/photo_filters.dart';
+import '../services/sound_service.dart';
 import '../theme/app_palette.dart';
+import '../theme/theme_art.dart';
+import '../widgets/button_sound_scope.dart';
 import '../widgets/design_canvas.dart';
 import '../widgets/photo_look.dart';
+import '../widgets/start_over_bar.dart';
 import '../widgets/themed_button.dart';
 
 /// Pick a colour look for every photo (step 27). New — py-photobooth had no
@@ -15,9 +24,9 @@ import '../widgets/themed_button.dart';
 /// the GIF with the chosen look while the guest picks photos and a frame.
 ///
 /// Layout: "Pick your look" over the session's photos (2×2, each shown
-/// through the current look; instant, no compositing), then a row of look
-/// tiles (the first photo through each look; gold ring = chosen) and Start
-/// Over / Next.
+/// through the current look; instant, no compositing) with the look tiles in
+/// two columns on their right (the first photo through each look; gold ring =
+/// chosen), then Start Over and Next.
 class FilterScreen extends StatefulWidget {
   const FilterScreen({
     super.key,
@@ -52,9 +61,74 @@ class _FilterScreenState extends State<FilterScreen> {
 
   /// Decode width for every photo here: one size, so the grid and the tiles
   /// share one decoded image per photo.
-  static const _decodeWidth = 640;
+  static const _decodeWidth = 960;
 
   List<PhotoFilter> get _filters => widget.filters ?? PhotoFilter.presets;
+
+  /// Debug and profile builds: logs each look tap and every slow frame
+  /// while this screen is open, to find what makes switching looks lag.
+  /// `build` is the UI thread (layout, painting commands), `raster` the GPU
+  /// thread (drawing: colour filters, grain blends). Debug builds have a
+  /// slow `build`; `flutter run --profile` gives real numbers.
+  static const _slowFrameMs = 20;
+
+  void _logSlowFrames(List<FrameTiming> timings) {
+    for (final t in timings) {
+      final total = t.totalSpan.inMilliseconds;
+      if (total < _slowFrameMs) continue;
+      debugPrint(
+        'Look screen: slow frame $total ms '
+        '(build ${t.buildDuration.inMilliseconds}, '
+        'raster ${t.rasterDuration.inMilliseconds})',
+      );
+    }
+  }
+
+  /// On the tile of the look chosen earlier, to scroll it into view.
+  final _initialTile = GlobalKey();
+
+  final _looks = ScrollController();
+  bool _barVisible = false;
+  Timer? _hideBar;
+
+  void _showBar() {
+    _hideBar?.cancel();
+    if (!_barVisible) setState(() => _barVisible = true);
+  }
+
+  void _hideBarSoon() {
+    _hideBar?.cancel();
+    _hideBar = Timer(const Duration(seconds: 1), () {
+      if (mounted) setState(() => _barVisible = false);
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final tile = _initialTile.currentContext;
+      if (tile != null) Scrollable.ensureVisible(tile, alignment: 0.5);
+    });
+    if (!kReleaseMode) {
+      SchedulerBinding.instance.addTimingsCallback(_logSlowFrames);
+    }
+  }
+
+  @override
+  void dispose() {
+    _hideBar?.cancel();
+    _looks.dispose();
+    if (!kReleaseMode) {
+      SchedulerBinding.instance.removeTimingsCallback(_logSlowFrames);
+    }
+    super.dispose();
+  }
+
+  void _choose(PhotoFilter f) {
+    if (!kReleaseMode) debugPrint('Look screen: tapped ${f.id}');
+    setState(() => _filter = f);
+  }
 
   ImageProvider _image(String path) => ResizeImage(
     (widget.imageFor ?? (p) => FileImage(File(p)))(path),
@@ -67,18 +141,31 @@ class _FilterScreenState extends State<FilterScreen> {
     final palette = AppPalette.of(context);
     return Scaffold(
       body: DesignCanvas(
+        background: ThemeArt.of(context).screensBackground,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(60, 40, 60, 30),
+          padding: const EdgeInsets.fromLTRB(60, 20, 60, 20),
           child: Column(
             children: [
-              Text(
-                'Pick your look',
-                style: palette.text.heading.copyWith(fontSize: 40),
+              Text('Pick your look', style: palette.text.title),
+              const SizedBox(height: 20),
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [_photoGrid(), _lookPanel()],
+                ),
               ),
               const SizedBox(height: 20),
-              Expanded(child: _photoGrid()),
-              const SizedBox(height: 20),
-              SizedBox(height: 200, child: _bottomBar()),
+              StartOverBar(
+                onStartOver: widget.onStartOver,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  heightFactor: 1,
+                  child: ThemedButton(
+                    label: 'Next: Choose Template',
+                    onPressed: () => widget.onNext(_filter),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -87,7 +174,7 @@ class _FilterScreenState extends State<FilterScreen> {
   }
 
   Widget _photoGrid() {
-    const tileW = 560.0, tileH = 315.0; // 16:9, like the camera
+    const tileW = 620.0, tileH = 349.0; // 16:9, like the camera
     return Center(
       child: SizedBox(
         width: tileW * 2 + 20,
@@ -117,58 +204,70 @@ class _FilterScreenState extends State<FilterScreen> {
     );
   }
 
-  Widget _bottomBar() {
-    return Row(
-      children: [
-        Expanded(
-          flex: 3,
+  static const _lookGap = 14.0;
+
+  /// Left of the tiles, for the scroll bar.
+  static const _barRoom = 24.0;
+
+  /// The look tiles in two columns. 8 looks fit; more scroll up and down, and
+  /// touching them shows a scroll bar that fades a moment later.
+  Widget _lookPanel() => SizedBox(
+    width: _LookTile.width * 2 + _lookGap + _barRoom,
+    child: ScrollConfiguration(
+      // Dragging with a mouse too, not only touch.
+      behavior: const MaterialScrollBehavior().copyWith(
+        dragDevices: PointerDeviceKind.values.toSet(),
+        scrollbars: false,
+      ),
+      child: Listener(
+        onPointerDown: (_) => _showBar(),
+        onPointerUp: (_) => _hideBarSoon(),
+        onPointerCancel: (_) => _hideBarSoon(),
+        child: RawScrollbar(
+          controller: _looks,
+          thumbVisibility: _barVisible,
+          thumbColor: AppPalette.of(context).gold.withValues(alpha: 0.5),
+          thickness: 8,
+          radius: const Radius.circular(4),
+          scrollbarOrientation: ScrollbarOrientation.left,
           child: Center(
-            child: Wrap(
-              spacing: 16,
-              children: [
-                for (final f in _filters)
-                  _LookTile(
-                    key: ValueKey('look-${f.id}'),
-                    filter: f,
-                    selected: f == _filter,
-                    onTap: () => setState(() => _filter = f),
-                    child: widget.photoPaths.isEmpty
-                        ? const SizedBox.shrink()
-                        : PhotoLook(
-                            filter: f,
-                            child: Image(
-                              image: _image(widget.photoPaths.first),
-                              fit: BoxFit.cover,
-                              filterQuality: FilterQuality.medium,
-                              gaplessPlayback: true,
-                            ),
-                          ),
-                  ),
-              ],
+            child: SingleChildScrollView(
+              key: const Key('look-panel'),
+              controller: _looks,
+              padding: const EdgeInsets.only(left: _barRoom),
+              child: Wrap(
+                spacing: _lookGap,
+                runSpacing: _lookGap,
+                children: [
+                  for (final f in _filters)
+                    KeyedSubtree(
+                      key: f == widget.initial ? _initialTile : null,
+                      child: _LookTile(
+                        key: ValueKey('look-${f.id}'),
+                        filter: f,
+                        selected: f == _filter,
+                        onTap: () => _choose(f),
+                        child: widget.photoPaths.isEmpty
+                            ? const SizedBox.shrink()
+                            : PhotoLook(
+                                filter: f,
+                                child: Image(
+                                  image: _image(widget.photoPaths.first),
+                                  fit: BoxFit.cover,
+                                  filterQuality: FilterQuality.medium,
+                                  gaplessPlayback: true,
+                                ),
+                              ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
-        Expanded(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              ThemedButton(
-                label: 'Start Over',
-                size: ThemedButtonSize.compact,
-                onPressed: widget.onStartOver,
-              ),
-              const SizedBox(height: 14),
-              ThemedButton(
-                label: 'Next',
-                size: ThemedButtonSize.compact,
-                onPressed: () => widget.onNext(_filter),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
+      ),
+    ),
+  );
 }
 
 /// One look: a small photo through the look with its name underneath; a
@@ -182,7 +281,7 @@ class _LookTile extends StatelessWidget {
     required this.child,
   });
 
-  static const double width = 150, height = 112;
+  static const double width = 180, height = 135;
 
   final PhotoFilter filter;
   final bool selected;
@@ -201,7 +300,10 @@ class _LookTile extends StatelessWidget {
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: onTap,
+          onTap: () {
+            ButtonSoundScope.play(context, ButtonSound.select);
+            onTap();
+          },
           child: SizedBox(
             width: width,
             child: Column(
@@ -224,17 +326,16 @@ class _LookTile extends StatelessWidget {
                   child: child,
                 ),
                 const SizedBox(height: 8),
+                // Fixed, so a pack font can't push the 8th look off screen.
                 SizedBox(
                   width: width,
+                  height: 30,
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
                       filter.label,
                       maxLines: 1,
-                      style: palette.text.label.copyWith(
-                        fontSize: 22,
-                        color: selected ? palette.red : palette.gold,
-                      ),
+                      style: palette.text.label,
                     ),
                   ),
                 ),

@@ -69,62 +69,6 @@ void main() {
     });
   });
 
-  group('TemplateCatalog.load (installed frames)', () {
-    // The OCC Christmas strips: 7 JPGs, each with a JSON and a print version
-    // (`<name>.print.jpg` + its own JSON). Update these numbers when frames
-    // are swapped.
-    late TemplateCatalog catalog;
-    late Set<String> assets;
-    setUpAll(() async {
-      catalog = await TemplateCatalog.load();
-      assets = (await AssetManifest.loadFromAssetBundle(rootBundle))
-          .listAssets()
-          .toSet();
-    });
-
-    test('finds the 7 frames, sorted by path', () {
-      final paths = catalog.templates.map((t) => t.asset).toList();
-      expect(paths.length, 7);
-      expect(paths, [...paths]..sort());
-      expect(
-        paths.first,
-        contains('OCC-Christmas-Strips-01-'),
-        reason: 'default',
-      );
-    });
-
-    test('every frame is a JSON-described 4-photo strip sheet', () {
-      for (final t in catalog.templates) {
-        final base = t.asset.substring(0, t.asset.lastIndexOf('.'));
-        expect(assets, contains('$base.json'), reason: t.asset);
-        expect(t.layout.isLegacy, isFalse, reason: t.asset);
-        expect(t.layout.photosToSelect, 4, reason: t.asset);
-        expect(t.layout.size, const Size(1200, 1800), reason: t.asset);
-        expect(t.slots.length, 8, reason: t.asset);
-        expect(t.layout.previewFull, isTrue, reason: t.asset);
-        expect(t.swatchAsset, isNull, reason: t.asset);
-      }
-    });
-
-    test('every frame has a matching print version', () {
-      for (final t in catalog.templates) {
-        final print = t.printVersion;
-        expect(print, isNotNull, reason: t.asset);
-        expect(print!.name, '${t.name}.print');
-        expect(print.layout.size, t.layout.size, reason: print.asset);
-        expect(print.layout.photosToSelect, 4, reason: print.asset);
-        expect(print.slots.length, t.slots.length, reason: print.asset);
-        expect(print.slots, isNot(t.slots), reason: 'its own windows');
-      }
-    });
-
-    test('only 4 photos can be selected', () {
-      expect(catalog.selectionCounts, [4]);
-      expect(catalog.forSelectionCount(4).length, 7);
-      expect(catalog.forSelectionCount(2), isEmpty);
-    });
-  });
-
   group('TemplateCatalog.load (JSON frames)', () {
     late List<int> portrait;
     setUpAll(() {

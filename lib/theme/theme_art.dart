@@ -1,39 +1,45 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../widgets/design_canvas.dart';
+import '../widgets/icon_motion.dart';
 
 /// The pictures a theme pack can replace (step 26) — the title background,
 /// the title screen's instructions and START, and the button images — plus
-/// START's word. Read by widgets with [ThemeArt.of]; [builtIn] is today's
+/// START's word and the stepper's caption. Read by widgets with [ThemeArt.of]; [builtIn] is today's
 /// look.
 ///
-/// Timer, counter and stepper art must be exactly [sizes] (checked when the
+/// Timer, counter, stepper and forward / back button art must be exactly [sizes] (checked when the
 /// pack loads), so the code-drawn number, label and symbols land where the
 /// layouts expect them. START and the instructions may be any size: the app
 /// only scales them.
 @immutable
 class ThemeArt {
   const ThemeArt({
-    required this.titleBackground,
+    this.titleBackground,
+    this.screensBackground,
     this.start,
     this.startLabel = defaultStartLabel,
-    required this.timer,
+    this.stepperLabel = defaultStepperLabel,
+    this.timer,
     this.counter,
     this.stepper,
+    this.forwardButton,
+    this.backButton,
+    this.forwardIcon,
+    this.backIcon,
+    this.forwardMotion = IconMotion.pulse,
+    this.backMotion = IconMotion.pulse,
+    this.stepperMotion = IconMotion.none,
     required this.instructions,
   });
-
-  static const timerAsset = 'assets/ui/buttons/timer_tree.png';
 
   static const instructionsAsset = 'assets/ui/instructions.png';
 
   static const defaultStartLabel = 'START';
 
-  static const builtIn = ThemeArt(
-    titleBackground: AppBackgrounds.solid,
-    timer: AssetImage(timerAsset),
-    instructions: AssetImage(instructionsAsset),
-  );
+  static const defaultStepperLabel = 'Number of prints (1 print = 2 strips)';
+
+  static const builtIn = ThemeArt(instructions: AssetImage(instructionsAsset));
 
   /// Exact pixel size each button image in a pack (`buttons/<name>.png`)
   /// must have: the sizes the widgets' layouts are tuned for.
@@ -41,10 +47,22 @@ class ThemeArt {
     'timer': Size(474, 720),
     'counter': Size(1089, 839),
     'stepper': Size(252, 300),
+    'forward': Size(480, 160),
+    'back': Size(480, 160),
   };
 
-  /// Title screen background.
-  final AppBackground titleBackground;
+  /// The part at each end of a forward / back button picture that keeps its
+  /// shape; only the middle stretches to the button's width.
+  static const buttonEnd = 100.0;
+
+  /// Title screen background (a pack's `background.png`); null = plain, the
+  /// built-in look since 2026-12-21.
+  final AppBackground? titleBackground;
+
+  /// Behind the look, template, print and share screens (a pack's
+  /// `background_screens.png`); null = plain. Not on the camera screen, which
+  /// the live picture fills.
+  final AppBackground? screensBackground;
 
   /// A pack's `buttons/start.png` (any size): the picture replaces the START
   /// ribbon and carries its own word. Null (and in [builtIn]) = the ribbon.
@@ -54,8 +72,12 @@ class ThemeArt {
   /// screen readers say for a START picture.
   final String startLabel;
 
-  /// Countdown tree; the number circle sits on its lower branches.
-  final ImageProvider timer;
+  /// The caption over the print-count stepper (a pack's `"stepperLabel"`);
+  /// empty = no caption.
+  final String stepperLabel;
+
+  /// Null (and in [builtIn]) = the plain red/gold circle.
+  final ImageProvider? timer;
 
   /// Photo counter and the print-count box (a pack's `counter.png`); null =
   /// the plain red/gold badge and the plain value box.
@@ -64,6 +86,22 @@ class ThemeArt {
   /// − / + stepper buttons (a pack's `stepper.png`), the symbol drawn on it; null =
   /// plain red 80×80 buttons.
   final ImageProvider? stepper;
+
+  /// Backgrounds of the regular buttons (a pack's `forward.png`, `back.png`),
+  /// the label written on them; null = the palette's fill and border.
+  final ImageProvider? forwardButton;
+  final ImageProvider? backButton;
+
+  /// Small pictures beside the label (a pack's `forward_icon.png`,
+  /// `back_icon.png`, any size) and how they move on tap. The forward icon
+  /// is on the START ribbon too.
+  final ImageProvider? forwardIcon;
+  final ImageProvider? backIcon;
+  final IconMotion forwardMotion;
+  final IconMotion backMotion;
+
+  /// How the − / + art moves on tap.
+  final IconMotion stepperMotion;
 
   /// "How it works" picture above START on the title screen (any size;
   /// contain-fitted).
@@ -78,21 +116,39 @@ class ThemeArt {
   bool operator ==(Object other) =>
       other is ThemeArt &&
       other.titleBackground == titleBackground &&
+      other.screensBackground == screensBackground &&
       other.start == start &&
       other.startLabel == startLabel &&
+      other.stepperLabel == stepperLabel &&
       other.timer == timer &&
       other.counter == counter &&
       other.stepper == stepper &&
+      other.forwardButton == forwardButton &&
+      other.backButton == backButton &&
+      other.forwardIcon == forwardIcon &&
+      other.backIcon == backIcon &&
+      other.forwardMotion == forwardMotion &&
+      other.backMotion == backMotion &&
+      other.stepperMotion == stepperMotion &&
       other.instructions == instructions;
 
   @override
   int get hashCode => Object.hash(
     titleBackground,
+    screensBackground,
     start,
     startLabel,
+    stepperLabel,
     timer,
     counter,
     stepper,
+    forwardButton,
+    backButton,
+    forwardIcon,
+    backIcon,
+    forwardMotion,
+    backMotion,
+    stepperMotion,
     instructions,
   );
 }

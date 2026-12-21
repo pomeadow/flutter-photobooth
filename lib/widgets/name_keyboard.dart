@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_palette.dart';
+import 'pressable.dart';
 
 /// Longest guest name the keyboard accepts.
 const int maxNameLength = 20;
@@ -29,7 +30,7 @@ String typeNameKey(
 
 /// A big on-screen A–Z keyboard for the guest's name (kiosk touchscreens
 /// don't reliably show the system keyboard). Built for the 1920×1080 design
-/// canvas: keys are 100×84.
+/// canvas: keys are 120×100.
 ///
 /// Every key reports through [onKey] (`'A'`…`'Z'`, `' '`, `'-'`, `'⌫'`);
 /// [onDone] is null to disable Done.
@@ -40,7 +41,7 @@ class NameKeyboard extends StatelessWidget {
   final VoidCallback? onDone;
 
   static const _rows = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
-  static const double keyWidth = 100, keyHeight = 84, gap = 12;
+  static const double keyWidth = 120, keyHeight = 100, gap = 12;
 
   @override
   Widget build(BuildContext context) {
@@ -84,7 +85,7 @@ class NameKeyboard extends StatelessWidget {
   );
 }
 
-class _Key extends StatefulWidget {
+class _Key extends StatelessWidget {
   const _Key({
     super.key,
     required this.label,
@@ -97,43 +98,23 @@ class _Key extends StatefulWidget {
   final VoidCallback? onTap;
 
   @override
-  State<_Key> createState() => _KeyState();
-}
-
-class _KeyState extends State<_Key> {
-  bool _down = false;
-
-  @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final enabled = widget.onTap != null;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: NameKeyboard.gap / 2),
-      child: Semantics(
-        button: true,
-        enabled: enabled,
-        label: widget.label,
-        excludeSemantics: true,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: enabled ? (_) => setState(() => _down = true) : null,
-          onTapUp: enabled ? (_) => setState(() => _down = false) : null,
-          onTapCancel: enabled ? () => setState(() => _down = false) : null,
-          onTap: widget.onTap,
-          child: Opacity(
-            opacity: enabled ? 1 : 0.5,
-            child: Container(
-              width: widget.width,
-              height: NameKeyboard.keyHeight,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: _down ? palette.redPressed : palette.red,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: palette.gold, width: 3),
-              ),
-              child: Text(widget.label, style: palette.text.button),
-            ),
+      child: Pressable(
+        label: label,
+        onTap: onTap,
+        builder: (context, state) => Container(
+          width: width,
+          height: NameKeyboard.keyHeight,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: state.pressed ? palette.redPressed : palette.red,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: palette.gold, width: 3),
           ),
+          child: Text(label, style: palette.text.button),
         ),
       ),
     );

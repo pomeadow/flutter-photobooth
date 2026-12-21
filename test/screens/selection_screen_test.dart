@@ -5,7 +5,9 @@ import 'dart:ui' as ui;
 import 'package:flutter_photobooth/config/photo_filters.dart';
 import 'package:flutter_photobooth/config/templates.dart';
 import 'package:flutter_photobooth/screens/selection_screen.dart';
+import 'package:flutter_photobooth/widgets/pressable.dart';
 import 'package:flutter_photobooth/widgets/selectable_image.dart';
+import 'package:flutter_photobooth/widgets/sheet_close_up.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -88,15 +90,62 @@ void main() {
 
   bool nextEnabled(WidgetTester tester) => tester
       .widget<TextButton>(
-        find.ancestor(of: find.text('Next'), matching: find.byType(TextButton)),
+        find.ancestor(
+          of: find.text('Next: Print'),
+          matching: find.byType(TextButton),
+        ),
       )
       .enabled;
+
+  testWidgets('photos left, preview right; swatches centred under the '
+      'preview; the button row spans both', (tester) async {
+    await pumpScreen(tester, withBack: true);
+    expect(tester.takeException(), isNull, reason: 'nothing overflows');
+
+    List<Rect> rects(Type type) => [
+      for (final e in find.byType(type).evaluate())
+        tester.getRect(find.byWidget(e.widget)),
+    ];
+    Rect union(List<Rect> all) => all.reduce((a, b) => a.expandToInclude(b));
+    Rect button(String label) => tester.getRect(
+      find.ancestor(of: find.text(label), matching: find.byType(TextButton)),
+    );
+
+    final preview = tester.getRect(find.byKey(const Key('selection-preview')));
+    expect(preview.width, SelectionScreen.previewWidth);
+    final swatches = union(rects(FrameSwatch));
+    expect(swatches.center.dx, closeTo(preview.center.dx, 1));
+    expect(swatches.top, greaterThan(preview.bottom));
+    expect(
+      tester.getCenter(find.text(SelectionScreen.templateHint)).dx,
+      closeTo(preview.center.dx, 1),
+    );
+
+    final photos = union(rects(SelectableImage));
+    expect(photos.right, lessThan(preview.left), reason: '① before ②');
+    expect(rects(SelectableImage).first.size, SelectionScreen.photoSize);
+    expect(button('Start Over').left, closeTo(photos.left, 1));
+    expect(button('Next: Print').right, closeTo(preview.right, 1));
+    for (final label in ['Start Over', 'Back to Looks', 'Next: Print']) {
+      expect(
+        button(label).center.dy,
+        closeTo(button('Next: Print').center.dy, 1),
+      );
+      expect(button(label).top, greaterThan(photos.bottom));
+    }
+    expect(
+      button('Start Over').top,
+      greaterThan(
+        tester.getRect(find.text(SelectionScreen.templateHint)).bottom,
+      ),
+    );
+  });
 
   testWidgets('title on top; photo hint under the photos; template hint '
       'under the swatches', (tester) async {
     await pumpScreen(tester);
     final title = tester.getRect(find.text(SelectionScreen.title));
-    final hint = tester.getRect(find.text('Select 2 or all 4 photos'));
+    final hint = tester.getRect(find.text('① Select 2 or all 4 photos'));
     final templates = tester.getRect(find.text(SelectionScreen.templateHint));
     final photos = find.byType(SelectableImage);
     final lowestPhoto = [
@@ -107,13 +156,22 @@ void main() {
 
     expect(title.bottom, lessThan(tester.getRect(find.text('Preview')).top));
     expect(hint.top, greaterThan(lowestPhoto), reason: 'under the photos');
+    final photoRects = [
+      for (final e in photos.evaluate())
+        tester.getRect(find.byWidget(e.widget)),
+    ];
+    final gridCentre =
+        (photoRects.map((r) => r.left).reduce((a, b) => a < b ? a : b) +
+            photoRects.map((r) => r.right).reduce((a, b) => a > b ? a : b)) /
+        2;
+    expect(hint.center.dx, closeTo(gridCentre, 1), reason: 'centred');
     expect(templates.top, greaterThan(swatch.bottom), reason: 'under them');
     // "Preview" matches the hints; only the title is bigger.
     double size(String text) =>
         tester.widget<Text>(find.text(text)).style!.fontSize!;
     expect(size('Preview'), size(SelectionScreen.templateHint));
     expect(
-      size('Select 2 or all 4 photos'),
+      size('① Select 2 or all 4 photos'),
       size(SelectionScreen.templateHint),
     );
     expect(size(SelectionScreen.title), greaterThan(size('Preview')));
@@ -124,7 +182,12 @@ void main() {
   ) async {
     await pumpScreen(tester);
     expect(find.byType(SelectableImage), findsNWidgets(4));
-    expect(find.text('Select 2 or all 4 photos'), findsOneWidget);
+    expect(find.text('① Select 2 or all 4 photos'), findsOneWidget);
+    expect(
+      find.byKey(const Key('select-all')),
+      findsNothing,
+      reason: 'only with a single photo count',
+    );
     expect(nextEnabled(tester), isFalse);
 
     await tap(tester, 'p1.jpg');
@@ -142,7 +205,7 @@ void main() {
     expect(previews.single.photos, ['p3.jpg', 'p1.jpg']);
     expect(nextEnabled(tester), isTrue);
 
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('Next: Print'));
     expect(nexts.single.photos, ['p3.jpg', 'p1.jpg']);
     expect(nexts.single.template.layout, FrameLayout.grid2x2);
   });
@@ -172,7 +235,7 @@ void main() {
     await tester.pump();
     expect(previews.last.frame, 'photo_frame_horizontal_03.png');
 
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('Next: Print'));
     expect(nexts.single.template.designNumber, 3);
   });
 
@@ -220,7 +283,7 @@ void main() {
 
   testWidgets('no Back button unless onBack is given', (tester) async {
     await pumpScreen(tester);
-    expect(find.text('Back'), findsNothing);
+    expect(find.text('Back to Looks'), findsNothing);
   });
 
   testWidgets('Back reports the current picks (null while invalid)', (
@@ -228,10 +291,10 @@ void main() {
   ) async {
     await pumpScreen(tester, withBack: true);
     expect(tester.takeException(), isNull, reason: 'buttons fit');
-    await tester.tap(find.text('Back'));
+    await tester.tap(find.text('Back to Looks'));
     await tap(tester, 'p2.jpg');
     await tap(tester, 'p4.jpg');
-    await tester.tap(find.text('Back'));
+    await tester.tap(find.text('Back to Looks'));
     expect(backs, hasLength(2));
     expect(backs!.first, isNull);
     expect(backs!.last!.photos, ['p2.jpg', 'p4.jpg']);
@@ -271,7 +334,7 @@ void main() {
     await tester.pump();
     expect(built, ['photo_frame_horizontal_03.png']);
 
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('Next: Print'));
     expect(next!.photos, ['p2.jpg', 'p4.jpg']);
     expect(next!.template.designNumber, 3);
   });
@@ -279,6 +342,10 @@ void main() {
   testWidgets('Start Over calls onStartOver', (tester) async {
     await pumpScreen(tester);
     await tester.tap(find.text('Start Over'));
+    await tester.pumpAndSettle();
+    expect(startOvers, 0, reason: 'asks first');
+    await tester.tap(find.byKey(const Key('confirm-start-over')));
+    await tester.pumpAndSettle();
     expect(startOvers, 1);
   });
 
@@ -299,12 +366,12 @@ void main() {
         ),
     ]);
 
-    testWidgets('hint asks for the print order; swatches show while invalid', (
+    testWidgets('hint asks to rearrange; swatches show while invalid', (
       tester,
     ) async {
       await pumpScreen(tester, frames: strips);
       expect(
-        find.text('Select the print order of the 4 photos'),
+        find.text('① Select to rearrange the order of the 4 photos'),
         findsOneWidget,
       );
       expect(
@@ -314,6 +381,36 @@ void main() {
       );
       final swatch = tester.widget<FrameSwatch>(find.byType(FrameSwatch).first);
       expect(swatch.swatch, isNull, reason: 'plain colour circle');
+    });
+
+    testWidgets('Select all picks the photos in the order taken', (
+      tester,
+    ) async {
+      await pumpScreen(tester, frames: strips);
+      bool allEnabled() =>
+          tester
+              .widget<Pressable>(
+                find.descendant(
+                  of: find.byKey(const Key('select-all')),
+                  matching: find.byType(Pressable),
+                ),
+              )
+              .onTap !=
+          null;
+      // A different order first: Select all puts them back in camera order.
+      for (final p in photos.reversed) {
+        await tap(tester, p);
+      }
+      expect(previews.last.photos, photos.reversed.toList());
+      await tester.tap(find.byKey(const Key('select-all')));
+      await tester.pump();
+      await tester.pump();
+      expect(previews.last.photos, photos);
+      expect(allEnabled(), isFalse, reason: 'already all, in order');
+      expect(nextEnabled(tester), isTrue);
+      // Untapping one makes it useful again.
+      await tap(tester, 'p2.jpg');
+      expect(allEnabled(), isTrue);
     });
 
     testWidgets('each frame can be selected and rebuilds the preview', (
@@ -330,16 +427,37 @@ void main() {
         await tester.pump();
         expect(previews.last.frame, '$name.png');
       }
-      await tester.tap(find.text('Next'));
+      await tester.tap(find.text('Next: Print'));
       expect(nexts.single.template.name, 'occ_c');
     });
   });
 
+  testWidgets('the close-up opens once there is a preview', (tester) async {
+    await pumpScreen(tester);
+    expect(find.byType(CloseUpPreview), findsNothing);
+    for (final p in photos) {
+      await tap(tester, p);
+    }
+    await tester.tap(find.byType(CloseUpPreview));
+    await tester.pump();
+    expect(find.byType(SheetCloseUp), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pump();
+    expect(find.byType(SheetCloseUp), findsNothing);
+    expect(nextEnabled(tester), isTrue, reason: 'picks are kept');
+  });
+
   test('selectionHint', () {
-    expect(selectionHint([2, 4]), 'Select 2 or all 4 photos');
-    expect(selectionHint([4]), 'Select the print order of the 4 photos');
-    expect(selectionHint([2]), 'Select the print order of the 2 photos');
-    expect(selectionHint([1, 2, 4]), 'Select 1, 2 or all 4 photos');
+    expect(selectionHint([2, 4]), '① Select 2 or all 4 photos');
+    expect(
+      selectionHint([4]),
+      '① Select to rearrange the order of the 4 photos',
+    );
+    expect(
+      selectionHint([2]),
+      '① Select to rearrange the order of the 2 photos',
+    );
+    expect(selectionHint([1, 2, 4]), '① Select 1, 2 or all 4 photos');
   });
 }
 

@@ -139,6 +139,20 @@ class PreparedSoundEffect implements SoundEffect {
   }
 }
 
+/// A theme's button sound (`sounds/<name>.*`), one per button kind that
+/// `theme.json` styles: forward (START, Next, Print), back (Back, Start Over)
+/// and the stepper's − / +.
+enum ButtonSound {
+  /// The title screen's START (its own, so it can be festive).
+  start,
+  forward,
+  back,
+  stepper,
+
+  /// Picking or unpicking a photo, template or look (and Select all).
+  select,
+}
+
 /// The photobooth's sound effects.
 ///
 /// Port of py-photobooth `ui/camera_screen.py` sound handling:
@@ -163,20 +177,27 @@ class SoundService {
   final SoundEffect Function() _create;
   SoundEffect? _timerSound;
   SoundEffect? _shutter;
+  final Map<ButtonSound, SoundEffect> _buttons = {};
   int _fadeGeneration = 0;
 
   /// Preloads both sounds. Call at startup, and again to switch theme.
   ///
   /// [timer] / [shutter] are asset paths (`assets/…`) or files (a theme
   /// pack's `sounds/`). A file that fails to load falls back to the built-in
-  /// sound. Any sounds loaded before are disposed.
+  /// sound. [buttons] are a theme's button sounds: there are no built-in
+  /// ones, so a missing or broken one is silent. Any sounds loaded before
+  /// are disposed.
   Future<void> load({
     String timer = timerAsset,
     String shutter = shutterAsset,
+    Map<ButtonSound, String> buttons = const {},
   }) async {
     await dispose();
     _timerSound = await _loaded(timer) ?? await _fallback(timer, timerAsset);
     _shutter = await _loaded(shutter) ?? await _fallback(shutter, shutterAsset);
+    for (final MapEntry(:key, :value) in buttons.entries) {
+      if (await _loaded(value) case final effect?) _buttons[key] = effect;
+    }
   }
 
   Future<SoundEffect?> _fallback(String tried, String builtIn) =>
@@ -217,12 +238,20 @@ class SoundService {
     await _guard('play shutter', shutter.play);
   }
 
+  /// A button's sound, if the theme has one for [kind].
+  Future<void> playButton(ButtonSound kind) async {
+    final sound = _buttons[kind];
+    if (sound == null) return;
+    await _guard('play ${kind.name} sound', sound.play);
+  }
+
   Future<void> dispose() async {
     _fadeGeneration++;
-    for (final effect in [_timerSound, _shutter]) {
+    for (final effect in [_timerSound, _shutter, ..._buttons.values]) {
       if (effect != null) await _guard('dispose', effect.dispose);
     }
     _timerSound = _shutter = null;
+    _buttons.clear();
   }
 
   Future<SoundEffect?> _loaded(String asset) async {

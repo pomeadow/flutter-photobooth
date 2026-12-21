@@ -36,10 +36,10 @@ class TitleScreen extends StatelessWidget {
       '4, wait for the print and download the GIF.';
 
   /// The one gap around the instructions picture (canvas edges and START).
-  static const margin = 40.0;
+  static const margin = 20.0;
 
   /// START's distance from the bottom (Python's bottom margin).
-  static const startBottom = 80.0;
+  static const startBottom = 40.0;
 
   static const adminHold = Duration(seconds: 3);
   static const adminCorner = 200.0;

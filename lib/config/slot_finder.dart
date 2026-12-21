@@ -6,7 +6,12 @@ import 'package:image/image.dart' as img;
 /// Finds the photo windows in a frame image (step 25's `tool/find_slots`,
 /// moved here in step 26 so the admin screen can do it on the device).
 ///
-/// The windows are the large near-white rectangles. Columns of windows are
+/// The windows are the large near-white rectangles, or, in a frame that has
+/// see-through pixels, the large **transparent** ones (the sheet has a white
+/// background under the frame, and the photos cover the windows anyway).
+/// A frame with transparency is judged by transparency alone: its white
+/// background would otherwise merge with the windows. Black or other
+/// coloured windows aren't found. Columns of windows are
 /// found first (left to right), then the windows in each column (top to
 /// bottom), so the slot order is: left column top→bottom, then the next
 /// column. The suggested photo count is the number of windows in the first
@@ -17,6 +22,13 @@ import 'package:image/image.dart' as img;
 
 /// A channel value at or above this counts as white (JPG noise allowed).
 const _white = 240;
+
+/// A pixel less opaque than this (0–1) is see-through. This is used to detect edges of transparent windows, where it could be not fully transparent.
+const _seeThrough = 0.5;
+
+/// A frame with at least this share of see-through pixels has transparent
+/// windows: only see-through pixels count as window then.
+const _transparentFrame = 0.01;
 
 /// A window edge must be at least this share of the frame's size.
 const _minShare = 0.05;
@@ -60,14 +72,28 @@ String slotsJson(int photos, List<List<int>> slots) {
 List<List<List<int>>> findSlots(img.Image image) {
   final w = image.width;
   final h = image.height;
-  final white = List.generate(h, (y) {
+  // Transparent windows, or (in an opaque frame) white ones.
+  var seeThrough = 0;
+  final clear = List.generate(h, (y) {
     final row = List<bool>.filled(w, false);
     for (var x = 0; x < w; x++) {
-      final p = image.getPixel(x, y);
-      row[x] = p.r >= _white && p.g >= _white && p.b >= _white;
+      if (image.getPixel(x, y).aNormalized < _seeThrough) {
+        row[x] = true;
+        seeThrough++;
+      }
     }
     return row;
   });
+  final white = seeThrough >= w * h * _transparentFrame
+      ? clear
+      : List.generate(h, (y) {
+          final row = List<bool>.filled(w, false);
+          for (var x = 0; x < w; x++) {
+            final p = image.getPixel(x, y);
+            row[x] = p.r >= _white && p.g >= _white && p.b >= _white;
+          }
+          return row;
+        });
 
   // 1. Column bands: columns that are mostly white.
   final colShare = [

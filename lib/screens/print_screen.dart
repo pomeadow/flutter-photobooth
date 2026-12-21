@@ -3,18 +3,22 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_palette.dart';
+import '../theme/theme_art.dart';
 import '../widgets/design_canvas.dart';
 import '../widgets/name_keyboard.dart';
 import '../widgets/step_selector.dart';
+import '../widgets/sheet_close_up.dart';
+import '../widgets/start_over_bar.dart';
 import '../widgets/themed_button.dart';
+import '../widgets/themed_dialog.dart';
 
 /// Shows the guest's strip, lets them choose how many strips to print, and
 /// prints.
 ///
 /// Port of py-photobooth `ui/print_screen.py`:
-/// - "Your Photo is Ready!", preview strip + "Number of prints" stepper
-///   (starts 2, min 2, step 2, no max);
-/// - Back to Selection / Print Photo / Start Over;
+/// - "Your photo is ready to be printed!", preview strip + "Number of prints" stepper
+///   (starts 1, min 1, step 1, max [maxPrints]; Python: 2, 2, 2, no max);
+/// - Back to Templates / Print Photo; Start Over at the bottom left, which asks first;
 /// - "Sent to print" popup with OK — unless [onPrinted] is given: then the
 ///   app shell moves on to the share screen (GIF + QR), even if printing
 ///   failed.
@@ -27,7 +31,7 @@ import '../widgets/themed_button.dart';
 /// New: the guest types their name (required: the print server wants it) on
 /// a big on-screen keyboard; Print stays disabled until there is one.
 ///
-/// Fixes: the print count starts at 2 for every guest (Python kept the last
+/// Fixes: the print count starts at 1 for every guest (Python kept the last
 /// guest's count); Print is disabled while a job is being sent; errors show
 /// a message (or go to [onPrinted]) instead of crashing.
 class PrintScreen extends StatefulWidget {
@@ -43,7 +47,10 @@ class PrintScreen extends StatefulWidget {
     this.onNameChanged,
   });
 
-  /// The guest's name so far (kept by the shell across Back to Selection).
+  /// The most sheets one guest can print at a time.
+  static const maxPrints = 10;
+
+  /// The guest's name so far (kept by the shell across Back to Templates).
   final String initialName;
 
   /// Every change to the name.
@@ -61,7 +68,7 @@ class PrintScreen extends StatefulWidget {
   final Future<void> Function(ui.Image sheet, int prints, String name)
   printSheet;
 
-  /// Back to Selection.
+  /// Back to Templates.
   final VoidCallback onBack;
   final VoidCallback onStartOver;
 
@@ -82,6 +89,9 @@ class _PrintScreenState extends State<PrintScreen> {
 
   /// The name keyboard is open.
   bool _typing = false;
+
+  /// The close-up of [_sheet] is open.
+  bool _closeUp = false;
 
   bool get _hasName => _name.trim().isNotEmpty;
 
@@ -130,100 +140,93 @@ class _PrintScreenState extends State<PrintScreen> {
     );
   }
 
-  Future<void> _showMessage(String message) => showDialog<void>(
-    context: context,
-    builder: (context) => Dialog(
-      backgroundColor: AppPalette.of(context).background,
-      shape: RoundedRectangleBorder(
-        side: BorderSide(color: AppPalette.of(context).gold, width: 3),
-        borderRadius: BorderRadius.all(Radius.circular(20)),
+  Future<void> _showMessage(String message) => showThemedDialog<void>(
+    context,
+    title: message,
+    buttons: (context) => [
+      ThemedButton(
+        label: 'OK',
+        size: ThemedButtonSize.compact,
+        onPressed: () => Navigator.of(context).pop(),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(40),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: AppPalette.of(context).text.button
-                  .copyWith(color: AppPalette.of(context).red),
-            ),
-            const SizedBox(height: 30),
-            ThemedButton(
-              label: 'OK',
-              size: ThemedButtonSize.compact,
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-          ],
-        ),
-      ),
-    ),
+    ],
   );
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: DesignCanvas(
+        background: ThemeArt.of(context).screensBackground,
         child: Stack(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(60, 30, 60, 40),
+              padding: const EdgeInsets.fromLTRB(60, 20, 60, 20),
               child: Column(
                 children: [
                   Text(
-                    'Your Photo is Ready!',
-                    style: AppPalette.of(context).text.heading
-                        .copyWith(fontSize: 40),
+                    'Your photo is ready to be printed!',
+                    style: AppPalette.of(context).text.title,
                   ),
                   const SizedBox(height: 20),
                   Expanded(child: _panel()),
                   const SizedBox(height: 30),
-                  _buttons(),
+                  StartOverBar(
+                    // Not while printing: its popup would stay open over
+                    // the share screen.
+                    onStartOver: _printing ? null : widget.onStartOver,
+                    child: _buttons(),
+                  ),
                 ],
               ),
             ),
             if (_typing) Positioned.fill(child: _nameEntry()),
+            if (_sheet case final sheet? when _closeUp)
+              Positioned.fill(
+                child: SheetCloseUp(
+                  image: sheet,
+                  leftHalf: !widget.previewFull,
+                  onClose: () => setState(() => _closeUp = false),
+                ),
+              ),
           ],
         ),
       ),
     );
   }
 
-  /// Python: white panel with a 3 px gold top border; strip + stepper.
+  /// The preview beside the stepper and the name box.
   Widget _panel() {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppPalette.of(context).background,
-        border: Border(
-          top: BorderSide(color: AppPalette.of(context).gold, width: 3),
-        ),
-      ),
-      padding: const EdgeInsets.only(top: 30),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          // 480×640 fits every shape: half of 1800×1200 = 900×1200 →
-          // 480×640; half of 1200×1800 = 600×1800 → 213×640; a whole
-          // 1200×1800 sheet → 427×640.
-          SizedBox(width: 480, height: 640, child: _strip()),
-          const SizedBox(width: 60),
-          Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              StepSelector(
-                value: _prints,
-                min: 1,
-                step: 1,
-                label: 'Number of prints',
-                onChanged: (value) => setState(() => _prints = value),
-              ),
-              const SizedBox(height: 50),
-              _nameBox(),
-            ],
+    final caption = ThemeArt.of(context).stepperLabel;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // As tall as the panel; wide enough for every shape (half of
+        // 1800×1200 is the widest for its height).
+        SizedBox(width: 600, child: _strip()),
+        const SizedBox(width: 60),
+        // The stepper and the name box, scaled up together.
+        SizedBox(
+          width: 570,
+          child: FittedBox(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                StepSelector(
+                  value: _prints,
+                  min: 1,
+                  max: PrintScreen.maxPrints,
+                  step: 1,
+                  label: caption.isEmpty ? null : caption,
+                  onChanged: (value) => setState(() => _prints = value),
+                ),
+                const SizedBox(height: 50),
+                _nameBox(),
+              ],
+            ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -245,7 +248,7 @@ class _PrintScreenState extends State<PrintScreen> {
           onTap: () => setState(() => _typing = true),
           child: Container(
             width: 440,
-            height: 80,
+            height: 100,
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
@@ -263,16 +266,6 @@ class _PrintScreenState extends State<PrintScreen> {
               ),
             ),
           ),
-        ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 30,
-          child: _hasName
-              ? null
-              : Text(
-                  'Type your name to print',
-                  style: palette.text.label.copyWith(color: palette.red),
-                ),
         ),
       ],
     );
@@ -295,10 +288,7 @@ class _PrintScreenState extends State<PrintScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                'Type your name',
-                style: palette.text.heading.copyWith(fontSize: 40),
-              ),
+              Text('Type your name', style: palette.text.button),
               const SizedBox(height: 20),
               Container(
                 width: 800,
@@ -348,28 +338,37 @@ class _PrintScreenState extends State<PrintScreen> {
             : CircularProgressIndicator(color: AppPalette.of(context).gold),
       );
     }
+    void openCloseUp() => setState(() => _closeUp = true);
     if (widget.previewFull) {
-      return RawImage(
-        key: const Key('print-preview'),
-        image: sheet,
-        fit: BoxFit.contain,
-        filterQuality: FilterQuality.medium,
+      return CloseUpPreview(
+        aspectRatio: sheet.width / sheet.height,
+        onTap: openCloseUp,
+        child: RawImage(
+          key: const Key('print-preview'),
+          image: sheet,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+        ),
       );
     }
-    return FittedBox(
-      key: const Key('print-preview'),
-      child: SizedBox(
-        width: sheet.width / 2,
-        height: sheet.height.toDouble(),
-        child: ClipRect(
-          child: OverflowBox(
-            alignment: Alignment.centerLeft,
-            maxWidth: sheet.width.toDouble(),
-            child: RawImage(
-              image: sheet,
-              width: sheet.width.toDouble(),
-              height: sheet.height.toDouble(),
-              filterQuality: FilterQuality.medium,
+    return CloseUpPreview(
+      aspectRatio: sheet.width / 2 / sheet.height,
+      onTap: openCloseUp,
+      child: FittedBox(
+        key: const Key('print-preview'),
+        child: SizedBox(
+          width: sheet.width / 2,
+          height: sheet.height.toDouble(),
+          child: ClipRect(
+            child: OverflowBox(
+              alignment: Alignment.centerLeft,
+              maxWidth: sheet.width.toDouble(),
+              child: RawImage(
+                image: sheet,
+                width: sheet.width.toDouble(),
+                height: sheet.height.toDouble(),
+                filterQuality: FilterQuality.medium,
+              ),
             ),
           ),
         ),
@@ -378,18 +377,38 @@ class _PrintScreenState extends State<PrintScreen> {
   }
 
   Widget _buttons() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        ThemedButton(label: 'Back to Selection', onPressed: widget.onBack),
-        const SizedBox(width: 20),
-        ThemedButton(
-          label: _printing ? 'Printing…' : 'Print Photo',
-          onPressed: _sheet != null && !_printing && _hasName ? _print : null,
+    // At the right, clear of Start Over; shrinks only for a wide font.
+    return Padding(
+      padding: const EdgeInsets.only(left: StartOverBar.reservedWidth),
+      child: SizedBox(
+        width: double.infinity,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerRight,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ThemedButton(
+                label: 'Back to Templates',
+                back: true,
+                onPressed: widget.onBack,
+              ),
+              const SizedBox(width: 20),
+              ThemedButton(
+                // Says why it's disabled until there is a name.
+                label: _printing
+                    ? 'Waiting for printer...'
+                    : _hasName
+                    ? 'Print Photo'
+                    : 'Type your name to print',
+                onPressed: _sheet != null && !_printing && _hasName
+                    ? _print
+                    : null,
+              ),
+            ],
+          ),
         ),
-        const SizedBox(width: 20),
-        ThemedButton(label: 'Start Over', onPressed: widget.onStartOver),
-      ],
+      ),
     );
   }
 }

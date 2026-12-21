@@ -34,11 +34,11 @@ void main() {
     expect(starts, 1);
   });
 
-  testWidgets('uses the solid background', (tester) async {
+  testWidgets('built-in look: a plain background', (tester) async {
     await tester.pumpWidget(MaterialApp(home: TitleScreen(onStart: () {})));
     expect(
       tester.widget<DesignCanvas>(find.byType(DesignCanvas)).background,
-      AppBackgrounds.solid,
+      isNull,
     );
   });
 
@@ -48,7 +48,6 @@ void main() {
       ThemeArtScope(
         art: const ThemeArt(
           titleBackground: bg,
-          timer: AssetImage(ThemeArt.timerAsset),
           instructions: AssetImage('assets/ui/missing.png'),
         ),
         child: MaterialApp(home: TitleScreen(onStart: () {})),
@@ -63,15 +62,15 @@ void main() {
     expect(find.text('START'), findsOneWidget);
   });
 
-  testWidgets('START (ribbon) bottom-centre, 80 px above the bottom', (
+  testWidgets('START (ribbon) bottom-centre, just above the bottom', (
     tester,
   ) async {
     await tester.pumpWidget(MaterialApp(home: TitleScreen(onStart: () {})));
     expect(find.byKey(const Key('start-image')), findsNothing);
     final button = tester.getRect(find.byType(StartButton));
-    expect(button.size, const Size(640, 120));
+    expect(button.size, const Size(760, 140));
     expect(button.center.dx, closeTo(960, 0.5));
-    expect(button.bottom, closeTo(1080 - 80, 0.5));
+    expect(button.bottom, closeTo(1080 - TitleScreen.startBottom, 0.5));
   });
 
   testWidgets('instructions: centred in the space above START', (tester) async {
@@ -195,7 +194,6 @@ void main() {
         themed(
           const ThemeArt(
             titleBackground: AppBackgrounds.solid,
-            timer: AssetImage(ThemeArt.timerAsset),
             instructions: AssetImage(ThemeArt.instructionsAsset),
             startLabel: 'BEGIN',
           ),
@@ -214,7 +212,6 @@ void main() {
         themed(
           ThemeArt(
             titleBackground: AppBackgrounds.solid,
-            timer: const AssetImage(ThemeArt.timerAsset),
             instructions: const AssetImage(ThemeArt.instructionsAsset),
             start: picture,
             startLabel: 'BEGIN',

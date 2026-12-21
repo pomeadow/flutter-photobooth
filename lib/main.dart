@@ -37,7 +37,11 @@ Future<void> main() async {
     debugPrint('Theme warning: $warning');
   }
   final sounds = SoundService();
-  await sounds.load(timer: theme.timerSound, shutter: theme.shutterSound);
+  await sounds.load(
+    timer: theme.timerSound,
+    shutter: theme.shutterSound,
+    buttons: theme.buttonSounds,
+  );
   final camera = createCamera();
   // The hand model loads only while the admin's "Hand gestures" is on
   // (starts as --dart-define=GESTURE); switching it on later loads it then.

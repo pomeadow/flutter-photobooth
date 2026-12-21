@@ -53,7 +53,6 @@ flutter:
     - assets/templates/
     - assets/swatches/
     - assets/ui/
-    - assets/ui/buttons/
     - assets/sounds/
 
   fonts:

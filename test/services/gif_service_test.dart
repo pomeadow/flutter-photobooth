@@ -159,8 +159,38 @@ void main() {
       for (var x = 100; x < 200; x++) f.getPixel(x, f.height ~/ 2).r.toInt(),
     ];
     final first = row(gif.frames[0]), second = row(gif.frames[1]);
-    expect(first.toSet().length, greaterThan(5), reason: 'grain');
+    // Film's grain is 0.1; a plain solid photo has 1 value.
+    expect(first.toSet().length, greaterThan(2), reason: 'grain');
     expect(first, isNot(second), reason: 'a new seed per frame');
+  });
+
+  test('no coloured specks: smooth colours stay close to the photo', () {
+    // Skin-to-yellow and dark-blue gradients, more than 256 colours.
+    const w = 160, h = 120;
+    final photo = img.Image(width: w, height: h, numChannels: 4);
+    for (final p in photo) {
+      final u = p.x / w, v = p.y / h;
+      p.y < h ~/ 2
+          ? p.setRgba(150 + 90 * u, 110 + 110 * u * v, 100 - 90 * u * v, 255)
+          : p.setRgba(20 + 40 * u, 25 + 50 * v, 40 + 160 * u * v, 255);
+    }
+    final gif = GifService.encodeGif(
+      frames: [photo.toUint8List()],
+      order: [0],
+      width: w,
+      height: h,
+      delayCentiseconds: 50,
+      loopForever: true,
+    );
+    final frame = img.decodeGif(gif)!.convert(numChannels: 3);
+    var specks = 0;
+    for (final p in photo) {
+      final q = frame.getPixel(p.x, p.y);
+      final d = [q.r - p.r, q.g - p.g, q.b - p.b];
+      final mean = (d[0] + d[1] + d[2]) / 3;
+      if (d.any((e) => (e - mean).abs() > 20)) specks++;
+    }
+    expect(specks / (w * h), lessThan(0.001)); // dithered: 0.005
   });
 
   test('empty list is rejected', () {

@@ -32,10 +32,6 @@ class AppColors {
   /// oklch(0.41 0.15 22): red, darker.
   static const Color redPressed = Color(0xFF8A1522);
 
-  /// DecorativeButton states; same as the regular buttons now.
-  static const Color decorativeHover = redHover;
-  static const Color decorativePressed = redPressed;
-
   /// Gold — text on red, borders, selection outlines. oklch(0.8 0.11 85).
   static const Color gold = Color(0xFFDEB866);
 
@@ -63,14 +59,18 @@ class AppText {
   /// START button label — 60 bold.
   static final TextStyle decorativeButton = _display.copyWith(fontSize: 60);
 
-  /// Regular themed buttons (Back / Next / Print / Start over).
-  static final TextStyle button = _display.copyWith(fontSize: 32);
+  /// Regular themed buttons (Back / Next / Print / Start over), popup titles
+  /// and the name keyboard.
+  static final TextStyle button = _display.copyWith(fontSize: 40);
 
   /// "Photos: N / 4" counter and countdown timer — 64 bold.
   static final TextStyle counter = _display.copyWith(fontSize: 64);
 
-  /// "Preview" heading on the selection screen.
-  static final TextStyle heading = _display.copyWith(fontSize: 24);
+  /// Screen titles, e.g. "Pick your look". Change the size here only.
+  static final TextStyle title = _display.copyWith(fontSize: 64);
+
+  /// Headings and hints within a screen, e.g. "Preview", "Your GIF".
+  static final TextStyle heading = _display.copyWith(fontSize: 32);
 
   /// Stepper caption, e.g. "Number of prints" (Qt 18pt ≈ 24px).
   static final TextStyle label = _display.copyWith(fontSize: 24);

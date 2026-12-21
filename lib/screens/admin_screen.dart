@@ -248,7 +248,7 @@ class _AdminScreenState extends State<_AdminBody> {
         setState(
           () => _error ??=
               'No photo windows found in ${p.basename(frame.path)}. Windows '
-              'must be plain white; or add its .json by hand.',
+              'must be plain white or transparent; or add its .json by hand.',
         );
         return;
       }
@@ -395,10 +395,10 @@ class _AdminScreenState extends State<_AdminBody> {
         _themeTile(
           null,
           LoadedTheme.builtInName,
-          ResizeImage(
-            ThemeArt.builtIn.titleBackground.variants.first.image,
-            width: 240,
-          ),
+          switch (ThemeArt.builtIn.titleBackground?.variants.first.image) {
+            final image? => ResizeImage(image, width: 240),
+            null => null,
+          },
         ),
         for (final pack in packs)
           _themeTile(pack.id, pack.name, _backgroundOf(pack.directory)),
@@ -454,7 +454,7 @@ class _AdminScreenState extends State<_AdminBody> {
         width: 96,
         height: 54,
         child: thumbnail == null
-            ? const ColoredBox(color: Colors.black12)
+            ? ColoredBox(color: AppPalette.of(context).background)
             : Image(
                 image: thumbnail,
                 fit: BoxFit.cover,

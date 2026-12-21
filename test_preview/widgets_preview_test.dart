@@ -14,7 +14,6 @@ import '../test/support/fake_camera.dart';
 
 import 'package:flutter_photobooth/services/composite_service.dart';
 import 'package:flutter_photobooth/widgets/badge_label.dart';
-import 'package:flutter_photobooth/widgets/decorative_button.dart';
 import 'package:flutter_photobooth/theme/app_theme.dart';
 import 'package:flutter_photobooth/widgets/design_canvas.dart';
 import 'package:flutter_photobooth/widgets/flash_overlay.dart';
@@ -33,16 +32,6 @@ final _backgrounds = [
 
 void main() {
   setUpAll(loadPreviewFonts);
-
-  testWidgets('step 3: decorative_button', (tester) async {
-    await renderPreview(
-      tester,
-      name: 'decorative_button',
-      child: Center(
-        child: DecorativeButton(label: 'START', onPressed: () {}),
-      ),
-    );
-  });
 
   testWidgets('step 4: themed_button', (tester) async {
     await renderPreview(
@@ -77,20 +66,7 @@ void main() {
       tester,
       name: 'badge_label',
       screen: const Size(1400, 200),
-      child: Center(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            BadgeLabel.counter(taken: 2, total: 4),
-            const SizedBox(width: 24),
-            BadgeLabel.timer(seconds: 10),
-            const SizedBox(width: 24),
-            BadgeLabel.timer(seconds: 3),
-            const SizedBox(width: 24),
-            BadgeLabel.timer(seconds: null),
-          ],
-        ),
-      ),
+      child: Center(child: BadgeLabel.counter(taken: 2, total: 4)),
     );
   });
 
@@ -107,14 +83,14 @@ void main() {
             StepSelector(
               value: 2,
               min: 2,
-              label: 'Number of prints',
+              label: 'Number of prints (1 print = 2 strips)',
               onChanged: (_) {},
             ),
             const SizedBox(width: 40),
             StepSelector(
               value: 6,
               min: 2,
-              label: 'Number of prints',
+              label: 'Number of prints (1 print = 2 strips)',
               onChanged: (_) {},
             ),
           ],

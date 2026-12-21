@@ -7,7 +7,7 @@ void main() {
     home: Scaffold(body: Center(child: child)),
   );
 
-  testWidgets('tap calls onPressed; label shown; default 640×120', (
+  testWidgets('tap calls onPressed; label shown; default 760×140', (
     tester,
   ) async {
     var taps = 0;
@@ -15,7 +15,7 @@ void main() {
       app(StartButton(label: 'START', onPressed: () => taps++)),
     );
     expect(find.text('START'), findsOneWidget);
-    expect(tester.getSize(find.byType(StartButton)), const Size(640, 120));
+    expect(tester.getSize(find.byType(StartButton)), const Size(760, 140));
     await tester.tap(find.byType(StartButton));
     expect(taps, 1);
     expect(find.bySemanticsLabel('START'), findsOneWidget);

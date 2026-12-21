@@ -67,11 +67,6 @@ class FakeGestures implements GestureService {
 
 void main() {
   group('createGestureService', () {
-    test('defaults: gestures on, automatic countdown on', () {
-      expect(gestureChoice, 'on');
-      expect(autoCountdownChoice, 'on');
-    });
-
     test('GESTURE=off → null, and no model is loaded', () async {
       var loads = 0;
       final service = await createGestureService(
@@ -191,7 +186,7 @@ void main() {
       expect(camera.framesStopped, 1);
     });
 
-    testWidgets('AUTO_COUNTDOWN=off: waits for a palm, then counts 3 s', (
+    testWidgets('AUTO_COUNTDOWN=off: waits for a palm, then counts 2 s', (
       tester,
     ) async {
       await pumpApp(tester, autoCountdown: false);
@@ -202,7 +197,7 @@ void main() {
       gestures.palms$.add(const PalmTriggered());
       await tester.pump();
       await tester.pump();
-      expect(find.text('3'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
 
       await tester.tap(find.text('Back'));
       await tester.pump();

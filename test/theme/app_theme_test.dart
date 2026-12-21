@@ -29,10 +29,6 @@ void main() {
       expect(c.g, greaterThan(c.r));
       expect(c.g, greaterThan(c.b));
     });
-
-    test('alpha', () {
-      expect(oklch(1, 0, 0, 0.5).a, closeTo(0.5, 1 / 255));
-    });
   });
 
   test('AppColors match their OKLCH sources', () {

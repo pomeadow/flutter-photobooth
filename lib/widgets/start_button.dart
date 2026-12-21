@@ -1,6 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../services/sound_service.dart';
 import '../theme/app_palette.dart';
+import '../theme/theme_art.dart';
+import 'icon_motion.dart';
+import 'pressable.dart';
 
 /// The title screen's START button, in one of two looks:
 ///
@@ -14,6 +18,8 @@ import '../theme/app_palette.dart';
 ///   carries its own word; [label] is what screen readers say). If the
 ///   picture can't be shown, the ribbon appears instead.
 ///
+/// The ribbon carries the theme's forward icon, if any.
+///
 /// Either way it handles the button behaviour: tap, hover (grows to 1.03),
 /// press (squishes to 0.95; only the ribbon also darkens), and `onPressed:
 /// null` = disabled (half opacity, no interaction).
@@ -23,8 +29,8 @@ class StartButton extends StatefulWidget {
     required this.label,
     required this.onPressed,
     this.image,
-    this.width = 640,
-    this.height = 120,
+    this.width = 760,
+    this.height = 140,
   });
 
   final String label;
@@ -42,71 +48,55 @@ class StartButton extends StatefulWidget {
   State<StartButton> createState() => _StartButtonState();
 }
 
-class _StartButtonState extends State<StartButton> {
-  bool _hovered = false;
-  bool _pressed = false;
-
-  void _setPressed(bool value) {
-    if (_pressed != value) setState(() => _pressed = value);
-  }
-
+class _StartButtonState extends State<StartButton>
+    with SingleTickerProviderStateMixin, TapMotion {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final enabled = widget.onPressed != null;
-    final scale = _pressed ? 0.95 : (_hovered ? 1.03 : 1.0);
-
+    final art = ThemeArt.of(context);
     final image = widget.image;
-    final ribbon = image != null
-        ? ConstrainedBox(
-            constraints: BoxConstraints.loose(StartButton.imageSize),
-            child: Image(
-              key: const Key('start-image'),
-              image: image,
-              fit: BoxFit.contain,
-              filterQuality: FilterQuality.medium,
-              // A picture that can't be shown falls back to the ribbon.
-              errorBuilder: (_, _, _) => _ribbon(palette),
-            ),
-          )
-        : _ribbon(palette);
-
-    if (!enabled) return Opacity(opacity: 0.5, child: ribbon);
-
-    return Semantics(
-      button: true,
+    return Pressable(
       label: widget.label,
-      excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() {
-          _hovered = false;
-          _pressed = false;
-        }),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (_) => _setPressed(true),
-          onTapUp: (_) => _setPressed(false),
-          onTapCancel: () => _setPressed(false),
-          onTap: widget.onPressed,
-          child: AnimatedScale(
-            scale: scale,
-            duration: const Duration(milliseconds: 120),
-            curve: Curves.easeOutBack,
-            child: ribbon,
-          ),
-        ),
-      ),
+      onTap: widget.onPressed == null
+          ? null
+          : () => tapped(
+              () => widget.onPressed,
+              moves:
+                  image == null &&
+                  art.forwardIcon != null &&
+                  art.forwardMotion != IconMotion.none,
+              sound: ButtonSound.start,
+            ),
+      builder: (context, state) {
+        final ribbon = image != null
+            ? ConstrainedBox(
+                constraints: BoxConstraints.loose(StartButton.imageSize),
+                child: Image(
+                  key: const Key('start-image'),
+                  image: image,
+                  fit: BoxFit.contain,
+                  filterQuality: FilterQuality.medium,
+                  // A picture that can't be shown falls back to the ribbon.
+                  errorBuilder: (_, _, _) => _ribbon(palette, state.pressed),
+                ),
+              )
+            : _ribbon(palette, state.pressed);
+        return AnimatedScale(
+          scale: state.pressed ? 0.95 : (state.hovered ? 1.03 : 1.0),
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOutBack,
+          child: ribbon,
+        );
+      },
     );
   }
 
-  Widget _ribbon(AppPalette palette) => SizedBox(
+  Widget _ribbon(AppPalette palette, bool pressed) => SizedBox(
     width: widget.width,
     height: widget.height,
     child: CustomPaint(
       painter: RibbonPainter(
-        fill: _pressed ? palette.redPressed : palette.red,
+        fill: pressed ? palette.redPressed : palette.red,
         outline: palette.gold,
       ),
       child: Padding(
@@ -116,7 +106,23 @@ class _StartButtonState extends State<StartButton> {
         ),
         child: Center(
           child: FittedBox(
-            child: Text(widget.label, style: palette.text.decorativeButton),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (ThemeArt.of(context) case ThemeArt(
+                  :final forwardIcon?,
+                  :final forwardMotion,
+                )) ...[
+                  ButtonIcon(
+                    image: forwardIcon,
+                    motion: forwardMotion,
+                    animation: motion,
+                  ),
+                  const SizedBox(width: 16),
+                ],
+                Text(widget.label, style: palette.text.decorativeButton),
+              ],
+            ),
           ),
         ),
       ),

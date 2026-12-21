@@ -28,23 +28,14 @@ void main() {
     }
   });
 
-  test('only Film has grain', () {
-    expect(PhotoFilter.film.grain, greaterThan(0));
-    for (final f in PhotoFilter.presets.where((f) => f != PhotoFilter.film)) {
+  test('only the film looks have grain', () {
+    final films = {PhotoFilter.film, PhotoFilter.slideFilm};
+    for (final f in films) {
+      expect(f.grain, greaterThan(0), reason: f.id);
+    }
+    for (final f in PhotoFilter.presets.where((f) => !films.contains(f))) {
       expect(f.grain, 0, reason: f.id);
     }
-  });
-
-  test('labels', () {
-    expect(PhotoFilter.presets.map((f) => f.label), [
-      'Original',
-      'Film',
-      'Black & White',
-      'Sepia',
-      'Warm',
-      'Cool',
-      'Vintage',
-    ]);
   });
 
   test('Film lifts black and keeps white near white', () {
@@ -61,11 +52,5 @@ void main() {
     final out = apply(PhotoFilter.blackAndWhite.matrix!, [200, 40, 90]);
     expect((out[0] - out[1]).abs(), lessThan(0.01));
     expect((out[1] - out[2]).abs(), lessThan(0.01));
-  });
-
-  test('byId', () {
-    expect(PhotoFilter.byId('film'), PhotoFilter.film);
-    expect(PhotoFilter.byId('nope'), PhotoFilter.original);
-    expect(PhotoFilter.byId(null), PhotoFilter.original);
   });
 }

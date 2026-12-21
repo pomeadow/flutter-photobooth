@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../services/sound_service.dart';
 import '../theme/theme_art.dart';
 import '../theme/app_palette.dart';
 import '../theme/app_theme.dart';
+import 'icon_motion.dart';
 
 /// "− [value] +" stepper with an optional caption above — "Number of prints".
 ///
@@ -30,7 +32,7 @@ class StepSelector extends StatelessWidget {
   final int? max;
   final int step;
 
-  /// Caption above the controls, e.g. "Number of prints".
+  /// Caption above the controls, e.g. "Number of prints (1 print = 2 strips)".
   final String? label;
 
   bool get _canDecrement => value > min;
@@ -86,9 +88,9 @@ class StepSelector extends StatelessWidget {
 
 /// A − or + button: the theme's stepper art (`ThemeArt.stepper`) with a
 /// white symbol on it, or, without art (the built-in
-/// look), Python's plain 80×80 red button (radius 10). Hover grows it a
+/// look), a plain 100×100 red button (radius 10). Hover grows it a
 /// little, pressing shrinks it; disabled = 40 %.
-class _StepButton extends StatelessWidget {
+class _StepButton extends StatefulWidget {
   const _StepButton({
     required this.symbol,
     required this.semanticLabel,
@@ -101,13 +103,23 @@ class _StepButton extends StatelessWidget {
   static const symbolCentre = Alignment(0, 0.16);
 
   /// Without art (Python's `range_selector.py`).
-  static const plainSize = Size(80, 80);
+  static const plainSize = Size(100, 100);
 
   final String symbol;
   final String semanticLabel;
   final VoidCallback? onPressed;
 
-  static ButtonStyle _style(ImageProvider? art, AppPalette palette) {
+  @override
+  State<_StepButton> createState() => _StepButtonState();
+
+  /// With art, tapping also plays [motion] (the theme's stepper
+  /// `"iconAnimation"`).
+  static ButtonStyle _style(
+    ImageProvider? art,
+    AppPalette palette,
+    IconMotion motion,
+    Animation<double> animation,
+  ) {
     final size = art == null ? plainSize : artSize;
     return ButtonStyle(
       fixedSize: WidgetStatePropertyAll(size),
@@ -157,34 +169,58 @@ class _StepButton extends StatelessWidget {
                   ),
                 ),
               );
-        return AnimatedScale(
-          scale: scale,
-          duration: const Duration(milliseconds: 120),
-          curve: Curves.easeOutBack,
-          child: Stack(
-            fit: StackFit.passthrough,
-            children: [
-              Positioned.fill(
-                child: Opacity(opacity: disabled ? 0.4 : 1, child: face),
-              ),
-              ?child,
-            ],
+        return MovingIcon(
+          motion: art == null ? IconMotion.none : motion,
+          animation: animation,
+          child: AnimatedScale(
+            scale: scale,
+            duration: const Duration(milliseconds: 120),
+            curve: Curves.easeOutBack,
+            child: Stack(
+              fit: StackFit.passthrough,
+              children: [
+                Positioned.fill(
+                  child: Opacity(opacity: disabled ? 0.4 : 1, child: face),
+                ),
+                ?child,
+              ],
+            ),
           ),
         );
       },
     );
   }
+}
 
+class _StepButtonState extends State<_StepButton>
+    with SingleTickerProviderStateMixin, TapMotion {
   @override
   Widget build(BuildContext context) {
+    final art = ThemeArt.of(context);
     return Semantics(
-      label: semanticLabel,
+      label: widget.semanticLabel,
       button: true,
       excludeSemantics: true,
       child: TextButton(
-        onPressed: onPressed,
-        style: _style(ThemeArt.of(context).stepper, AppPalette.of(context)),
-        child: Text(symbol),
+        onPressed: widget.onPressed == null
+            ? null
+            : () => tapped(
+                () => widget.onPressed,
+                moves:
+                    art.stepper != null && art.stepperMotion != IconMotion.none,
+                instant: true,
+                sound: ButtonSound.stepper,
+              ),
+        // A backgroundBuilder makes buttons clip by default, which cut the
+        // art off when it grows on hover.
+        clipBehavior: Clip.none,
+        style: _StepButton._style(
+          art.stepper,
+          AppPalette.of(context),
+          art.stepperMotion,
+          motion,
+        ),
+        child: Text(widget.symbol),
       ),
     );
   }
@@ -192,13 +228,13 @@ class _StepButton extends StatelessWidget {
 
 /// The count: written across the theme's counter art (`ThemeArt.counter`);
 /// without art (the built-in
-/// look), Python's 120×80 box (light fill, 2 px red border, gold 36 px).
+/// look), a 140×100 box (light fill, 2 px red border, gold 36 px).
 class _ValueBox extends StatelessWidget {
   const _ValueBox({required this.value});
 
   /// With art: a pack's `counter.png` is 1089×839.
   static const artSize = Size(169, 130);
-  static const plainSize = Size(120, 80);
+  static const plainSize = Size(140, 100);
 
   final int value;
 

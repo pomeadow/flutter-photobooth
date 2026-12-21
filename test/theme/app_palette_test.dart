@@ -51,6 +51,37 @@ void main() {
     });
   });
 
+  group('button colours', () {
+    test('follow the base colours', () {
+      expect(_blue.forwardButton.fill, _blue.red);
+      expect(_blue.forwardButton.hover, _blue.redHover);
+      expect(_blue.forwardButton.text, _blue.gold);
+      expect(_blue.backButton.fill, _blue.background);
+      expect(_blue.backButton.text, _blue.red);
+      expect(_blue.backButton.border, _blue.gold);
+    });
+
+    test('a red too pale for the background → back text in gold', () {
+      final p = AppPalette.fromBase(
+        red: const Color(0xFFFFFFFF),
+        gold: AppColors.gold,
+        background: AppColors.background,
+      );
+      expect(p.backButton.text, AppColors.gold);
+      expect(AppPalette.christmas.backButton.text, AppColors.red);
+    });
+
+    test('overrides are part of the palette and survive withFont', () {
+      const text = Color(0xFFFFFFFF);
+      final p = _blue.withButtons(back: const ButtonOverrides(text: text));
+      expect(p, isNot(_blue));
+      expect(p.backButton.text, text);
+      expect(p.backButton.fill, _blue.background, reason: 'not set');
+      expect(p.forwardButton.text, _blue.gold);
+      expect(p.withFont('X').backButton.text, text);
+    });
+  });
+
   group('AppPalette', () {
     test('christmas is today\'s AppColors', () {
       const p = AppPalette.christmas;
@@ -120,7 +151,7 @@ void main() {
           Column(
             children: [
               ThemedButton(label: 'Next', onPressed: () {}),
-              BadgeLabel.timer(seconds: 3),
+              const BadgeLabel.counter(taken: 3, total: 4),
             ],
           ),
         ),
@@ -134,13 +165,14 @@ void main() {
       );
       expect(style.foregroundColor!.resolve({}), _blue.gold);
 
+      const counter = 'Photos: 3 / 4';
       final badge = tester.widget<Container>(
-        find.ancestor(of: find.text('3'), matching: find.byType(Container)),
+        find.ancestor(of: find.text(counter), matching: find.byType(Container)),
       );
       final shape = badge.decoration! as ShapeDecoration;
       expect(shape.color, _blue.red);
-      expect((shape.shape as CircleBorder).side.color, _blue.gold);
-      expect(tester.widget<Text>(find.text('3')).style!.color, _blue.gold);
+      expect((shape.shape as RoundedRectangleBorder).side.color, _blue.gold);
+      expect(tester.widget<Text>(find.text(counter)).style!.color, _blue.gold);
 
       final theme = Theme.of(tester.element(find.byType(Scaffold)));
       expect(theme.scaffoldBackgroundColor, _blue.background);
@@ -154,7 +186,7 @@ void main() {
           Column(
             children: [
               ThemedButton(label: 'Next', onPressed: () {}),
-              BadgeLabel.timer(seconds: 3),
+              const BadgeLabel.counter(taken: 3, total: 4),
               StepSelector(value: 2, onChanged: (_) {}, label: 'Prints'),
             ],
           ),
@@ -165,7 +197,7 @@ void main() {
           .text
           .style
           ?.fontFamily;
-      for (final text in ['Next', '3', 'Prints', '2', '+']) {
+      for (final text in ['Next', 'Photos: 3 / 4', 'Prints', '2', '+']) {
         expect(family(text), 'PackFont', reason: text);
       }
     });

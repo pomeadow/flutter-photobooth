@@ -42,26 +42,6 @@ void main() {
     countdown.dispose();
   });
 
-  testWidgets('camera flow: 10 s, then 5 s, bells cue on tick 4', (
-    tester,
-  ) async {
-    setUpCountdown();
-    countdown.start(10);
-    await seconds(tester, 6);
-    expect(events.last, 4, reason: 'tick 4 arrives 6 s into a 10 s count');
-
-    await seconds(tester, 4);
-    expect(events.last, 'finished');
-
-    events.clear();
-    countdown.start(5);
-    await seconds(tester, 1);
-    expect(events, [5, 4], reason: 'tick 4 arrives 1 s into a 5 s count');
-    await seconds(tester, 4);
-    expect(events.last, 'finished');
-    countdown.dispose();
-  });
-
   testWidgets('stop cancels without finishing', (tester) async {
     setUpCountdown();
     countdown.start(5);

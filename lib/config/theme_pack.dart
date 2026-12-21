@@ -12,6 +12,7 @@ import '../services/sound_service.dart';
 import '../theme/app_palette.dart';
 import '../theme/theme_art.dart';
 import '../widgets/design_canvas.dart';
+import '../widgets/icon_motion.dart';
 import 'slot_finder.dart';
 import 'templates.dart';
 
@@ -21,13 +22,16 @@ import 'templates.dart';
 /// ```
 /// theme.json          {"name": "...", "startLabel": "START", "colours": {"red": "#A12F35", "gold": ..., "background": ...}}
 /// background.png      title background (any size; .jpg too); background_4x3.png optional
+/// background_screens.png   behind the look, template, print and share screens (+ _4x3)
 /// instructions.png    "how it works" picture above START (any size; .jpg too)
 /// frames/             frame images + JSON (same rules as assets/templates/)
 ///                     plus optional Name.print.png print versions
 /// buttons/            start.png (any size; replaces the START ribbon),
 ///                     timer.png 474×720, counter.png 1089×839,
-///                     stepper.png 252×300
-/// sounds/             timer.*, shutter.* (.wav, .mp3 or .m4a)
+///                     stepper.png 252×300, forward.png and back.png 480×160,
+///                     forward_icon.png, back_icon.png (any size)
+/// sounds/             timer.*, shutter.* (.wav, .mp3 or .m4a); optional
+///                     forward.*, back.*, stepper.* button sounds
 /// font.ttf            guest-screen font (.otf too); the admin screen keeps
 ///                     the system font and the PIN pad the built-in one
 /// ```
@@ -99,13 +103,17 @@ class ThemeLibrary {
     final warnings = <String>[];
     final json = await _readJson(dir, warnings);
     final art = ThemeArt(
-      titleBackground: await _background(dir, warnings),
+      titleBackground: await _background(dir, 'background', warnings),
+      screensBackground: await _background(
+        dir,
+        'background_screens',
+        warnings,
+        showWhole: true,
+      ),
       start: await _picture(dir, 'buttons', 'start', warnings),
       startLabel: json?.startLabel ?? ThemeArt.builtIn.startLabel,
-      // The only button with built-in art: never null.
-      timer:
-          await _button(dir, 'timer', ThemeArt.builtIn.timer, warnings) ??
-          ThemeArt.builtIn.timer,
+      stepperLabel: json?.stepperLabel ?? ThemeArt.builtIn.stepperLabel,
+      timer: await _button(dir, 'timer', ThemeArt.builtIn.timer, warnings),
       counter: await _button(
         dir,
         'counter',
@@ -118,6 +126,13 @@ class ThemeLibrary {
         ThemeArt.builtIn.stepper,
         warnings,
       ),
+      forwardButton: await _button(dir, 'forward', null, warnings),
+      backButton: await _button(dir, 'back', null, warnings),
+      forwardIcon: await _picture(dir, 'buttons', 'forward_icon', warnings),
+      backIcon: await _picture(dir, 'buttons', 'back_icon', warnings),
+      forwardMotion: json?.forwardMotion ?? ThemeArt.builtIn.forwardMotion,
+      backMotion: json?.backMotion ?? ThemeArt.builtIn.backMotion,
+      stepperMotion: json?.stepperMotion ?? ThemeArt.builtIn.stepperMotion,
       instructions:
           await _picture(dir, null, 'instructions', warnings) ??
           ThemeArt.builtIn.instructions,
@@ -155,6 +170,12 @@ class ThemeLibrary {
       shutterSound:
           _firstFile(dir, 'sounds', 'shutter', _soundExtensions) ??
           SoundService.shutterAsset,
+      buttonSounds: {
+        for (final kind in ButtonSound.values)
+          if (_firstFile(dir, 'sounds', kind.name, _soundExtensions)
+              case final file?)
+            kind: file,
+      },
       warnings: List.unmodifiable(warnings),
     );
   }
@@ -283,13 +304,6 @@ class ThemeLibrary {
         }),
       );
     }
-    final backgrounds = ThemeArt.builtIn.titleBackground.variants;
-    for (final (i, v) in backgrounds.indexed) {
-      if (v.asset == null || i > 1) continue;
-      final ext = p.extension(v.asset!);
-      await copy(v.asset!, i == 0 ? 'background$ext' : 'background_4x3$ext');
-    }
-    await copy(ThemeArt.timerAsset, 'buttons/timer.png');
     await copy(ThemeArt.instructionsAsset, 'instructions.png');
     // Keep the built-in sounds' own type (.m4a): the name says the format.
     await copy(
@@ -389,13 +403,15 @@ class ThemeLibrary {
     }
   }
 
-  /// The pack's `background` (+ `background_4x3`), or the built-in one.
-  static Future<AppBackground> _background(
+  /// The pack's `[base]` picture (+ `[base]_4x3`), or null if there is none.
+  static Future<AppBackground?> _background(
     Directory dir,
-    List<String> warnings,
-  ) async {
+    String base,
+    List<String> warnings, {
+    bool showWhole = false,
+  }) async {
     final variants = <BackgroundVariant>[];
-    for (final name in ['background', 'background_4x3']) {
+    for (final name in [base, '${base}_4x3']) {
       final path = _firstFile(dir, null, name, _imageExtensions);
       if (path == null) continue;
       final size = await imageSize(path);
@@ -406,8 +422,8 @@ class ThemeLibrary {
       variants.add(BackgroundVariant.file(path, size.aspectRatio));
     }
     return variants.isEmpty
-        ? ThemeArt.builtIn.titleBackground
-        : AppBackground(List.unmodifiable(variants));
+        ? null
+        : AppBackground(List.unmodifiable(variants), showWhole: showWhole);
   }
 
   /// The pack's `[folder/]name.{png,jpg,jpeg}` at any size (the app only
@@ -557,6 +573,7 @@ class LoadedTheme {
     required this.shutterSound,
     required this.warnings,
     this.directory,
+    this.buttonSounds = const {},
   });
 
   static const builtInName = 'Christmas (built-in)';
@@ -573,6 +590,10 @@ class LoadedTheme {
   final String timerSound;
   final String shutterSound;
 
+  /// The pack's `sounds/forward|back|stepper.*` files; the built-in look has
+  /// none (silent buttons).
+  final Map<ButtonSound, String> buttonSounds;
+
   /// What was skipped or fell back, for the admin screen.
   final List<String> warnings;
 
@@ -587,12 +608,22 @@ class LoadedTheme {
     catalog: catalog,
     timerSound: timerSound,
     shutterSound: shutterSound,
+    buttonSounds: buttonSounds,
     warnings: List.unmodifiable([...warnings, ...more]),
   );
 }
 
 class _ThemeJson {
-  _ThemeJson(this.name, this.palette, this.frames, this.startLabel);
+  _ThemeJson(
+    this.name,
+    this.palette,
+    this.frames,
+    this.startLabel,
+    this.stepperLabel, {
+    this.forwardMotion,
+    this.backMotion,
+    this.stepperMotion,
+  });
 
   final String? name;
   final AppPalette? palette;
@@ -600,6 +631,18 @@ class _ThemeJson {
 
   /// The word on the START ribbon (`"startLabel"`), or null for START.
   final String? startLabel;
+
+  /// The stepper's caption (`"stepperLabel"`), empty to hide it, or null
+  /// for the built-in one.
+  final String? stepperLabel;
+
+  /// `"iconAnimation"` per button type; null = the default.
+  final IconMotion? forwardMotion;
+  final IconMotion? backMotion;
+  final IconMotion? stepperMotion;
+
+  /// The longest `"stepperLabel"` accepted; longer ones are ignored.
+  static const maxStepperLabel = 60;
 
   /// The longest `"startLabel"` accepted; longer ones are ignored.
   static const maxStartLabel = 24;
@@ -616,6 +659,19 @@ class _ThemeJson {
     } else if (colours != null) {
       warnings.add('theme.json: "colours" must be an object.');
     }
+    final buttons = data['buttons'];
+    IconMotion? forwardMotion, backMotion, stepperMotion;
+    if (buttons is Map<String, Object?>) {
+      palette = (palette ?? AppPalette.christmas).withButtons(
+        forward: _buttonColours(buttons, 'forward', warnings),
+        back: _buttonColours(buttons, 'back', warnings),
+      );
+      forwardMotion = _motion(buttons, 'forward', warnings);
+      backMotion = _motion(buttons, 'back', warnings);
+      stepperMotion = _motion(buttons, 'stepper', warnings);
+    } else if (buttons != null) {
+      warnings.add('theme.json: "buttons" must be an object.');
+    }
     final text = name is String && name.trim().isNotEmpty ? name.trim() : null;
     final label = data['startLabel'];
     String? startLabel;
@@ -629,11 +685,77 @@ class _ThemeJson {
         'characters; using START.',
       );
     }
+    final caption = data['stepperLabel'];
+    String? stepperLabel;
+    if (caption is String && caption.trim().length <= maxStepperLabel) {
+      stepperLabel = caption.trim();
+    } else if (caption != null) {
+      warnings.add(
+        'theme.json: "stepperLabel" must be text of at most '
+        '$maxStepperLabel characters; using '
+        '"${ThemeArt.defaultStepperLabel}".',
+      );
+    }
     return _ThemeJson(
       text,
       palette,
       FrameOptions.parse(data['frames'], warnings),
       startLabel,
+      stepperLabel,
+      forwardMotion: forwardMotion,
+      backMotion: backMotion,
+      stepperMotion: stepperMotion,
+    );
+  }
+
+  /// One button type's `"iconAnimation"`, or null (not set, or unknown).
+  static IconMotion? _motion(
+    Map<String, Object?> buttons,
+    String type,
+    List<String> warnings,
+  ) {
+    final given = buttons[type];
+    final name = given is Map<String, Object?> ? given['iconAnimation'] : null;
+    if (name == null) return null;
+    final motion = name is String ? IconMotion.byName(name) : null;
+    if (motion == null) {
+      warnings.add(
+        'theme.json: "buttons" → "$type" → "iconAnimation" must be one of '
+        '${IconMotion.values.map((m) => m.name).join(', ')}.',
+      );
+    }
+    return motion;
+  }
+
+  /// One button type's `{"fill", "text", "border"}`, each optional.
+  static ButtonOverrides _buttonColours(
+    Map<String, Object?> buttons,
+    String type,
+    List<String> warnings,
+  ) {
+    final given = buttons[type];
+    if (given == null) return ButtonOverrides.none;
+    if (given is! Map<String, Object?>) {
+      warnings.add('theme.json: "buttons" → "$type" must be an object.');
+      return ButtonOverrides.none;
+    }
+    Color? read(String key) {
+      final value = given[key];
+      if (value == null) return null;
+      final colour = value is String ? parseHex(value) : null;
+      if (colour == null) {
+        warnings.add(
+          'theme.json: "buttons" → "$type" → "$key" must be a colour like '
+          '"#A12F35"; using the theme\'s own.',
+        );
+      }
+      return colour;
+    }
+
+    return ButtonOverrides(
+      fill: read('fill'),
+      text: read('text'),
+      border: read('border'),
     );
   }
 

@@ -123,4 +123,52 @@ void main() {
       expect(ByteData.sublistView(printed).getUint32(41), 11811); // 300 DPI
     },
   );
+
+  test(
+    'a failed print, or print version, still hands over the sheet',
+    () async {
+      final root = await Directory.systemTemp.createTemp('pipeline_');
+      addTearDown(() => root.delete(recursive: true));
+      final session = SessionService(root: root);
+      await session.createSession();
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawPaint(ui.Paint());
+      final sheet = recorder.endRecording().toImageSync(1200, 1800);
+      addTearDown(sheet.dispose);
+
+      for (final (printer, badVersion) in <(PrinterService, bool)>[
+        (_BrokenPrinter(), false),
+        (MockPrinterService(), true),
+      ]) {
+        final printVersion = badVersion
+            ? (Future<ui.Image>.error(StateError('no frame'))..ignore())
+            : null;
+        final saved = <(File, Uint8List)>[];
+        await expectLater(
+          saveAndPrint(
+            sheet: sheet,
+            printSheet: printVersion,
+            prints: 1,
+            composer: CompositeService(bundle: legacyFrameBundle()),
+            session: session,
+            printer: printer,
+            onSaved: (file, png) => saved.add((file, png)),
+          ),
+          throwsA(anything),
+        );
+        final (file, png) = saved.single;
+        expect(await file.readAsBytes(), png);
+      }
+    },
+  );
+}
+
+class _BrokenPrinter extends PrinterService {
+  @override
+  Future<PrintResult> printSheet(
+    Uint8List png, {
+    required int prints,
+    String jobName = '',
+    String? name,
+  }) async => throw PrinterException('Print server not reachable');
 }

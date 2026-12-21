@@ -43,7 +43,9 @@ import is deprecated. `dart fix --apply` migrates stray imports.
 2. **Camera screen**:
    - Live, horizontally **mirrored** preview. The saved photo is **not** mirrored.
    - Counter label "Photos: N / 4" and a big countdown label.
-   - First countdown is **10 s**. Later countdowns are **5 s**.
+   - First countdown is **10 s**. Later countdowns are **5 s**. **Flutter since 2026-12-19
+     (user's decision): every countdown is 10 s, the timer sound starts at 3 s, and a palm
+     cuts to 2 s** (`CameraScreen` defaults `nextCountdown`, `timerSoundAt`, `gestureCountdown`).
    - At **4 s remaining**, play `multi-sleigh-bells.wav`.
    - At 0: show "Time's up!", capture a frame, save it, flash white for **300 ms**
      (pause preview updates during the flash), stop the bells, and play `camera-flash_join.wav`.
@@ -206,13 +208,15 @@ screen forward.
 Every step ends with this checklist:
 1. `dart format lib test test_preview`
 2. `flutter analyze`
-3. `tool/flutter.sh test test --timeout 60s`. The whole suite has been green since step 19 (160 tests at step 22e, 172 at step 22g, 180 at 23b, 194 at 23c, 211 at 23e, 223 after the first real-run fixes, 248 at step 24, 266 at step 25, 263 after installing the new frames, 262 with prints = sheets, 270 at step 26a, 290 at 26b, 301 at 26c, 329 at 26d, 336 at 26e, 339 after the corner fix, 340 after the name-dialog fix, 341 after the image-cache fix, 351 with the pack font, 360 at step 27a, 365 at 27b, 371 at 27c, 375 at 27d, 384 with the guest name, 391 with film grain, 431 with print versions and the .m4a sounds).
+3. `tool/flutter.sh test test --timeout 60s`. The whole suite has been green since step 19 (160 tests at step 22e, 172 at step 22g, 180 at 23b, 194 at 23c, 211 at 23e, 223 after the first real-run fixes, 248 at step 24, 266 at step 25, 263 after installing the new frames, 262 with prints = sheets, 270 at step 26a, 290 at 26b, 301 at 26c, 329 at 26d, 336 at 26e, 339 after the corner fix, 340 after the name-dialog fix, 341 after the image-cache fix, 351 with the pack font, 360 at step 27a, 365 at 27b, 371 at 27c, 375 at 27d, 384 with the guest name, 391 with film grain, 431 with print versions and the .m4a sounds, 454 on 2026-12-19, 492 on 2026-12-21).
 4. **No preview renders or mock-ups any more (user's request, step 19).** Check visible work by
    running the app with `flutter run -d macos`, which always uses the real camera. The existing
    `test_preview/` renders are kept but no longer extended.
 5. Update this section with any decision or change from Python.
 6. **If the step changes setup, permissions, file locations, assets or commands, update
    `README.md` too.** It's the human-facing setup guide for build machines and event devices.
+   **Theme folders, built-in assets and frame designs are documented in `assets/README.md`**
+   (moved there 2026-12-22, user's request).
 7. Ask the user to approve.
 
 
@@ -280,7 +284,7 @@ Every step ends with this checklist:
   and at iPad size.
 
 
-### DecorativeButton (step 3, `lib/widgets/decorative_button.dart`)
+### DecorativeButton (step 3, `lib/widgets/decorative_button.dart`) — **removed 2026-12-22** (unused since step 24; user's decision)
 - `DecorativeButton(label:, onPressed:, minWidth: 800, minHeight: 120)`.
 - Geometry matches the Qt `paintEvent`:
   - The red fill is the rect inset 10 px, with a quarter-circle of radius 10 cut at each corner
@@ -887,7 +891,7 @@ Every step ends with this checklist:
 - `PrintScreen(buildSheet:, printSheet:, onBack:, onStartOver:)`. The screen only drives the
   UI; the shell builds and prints the sheet.
 - **Layout as in Python:**
-  - "Your Photo is Ready!" (40 px).
+  - "Your photo is ready to be printed!" (40 px).
   - A white panel with a 3 px gold top border, holding the strip box (800×640, the **left
     half** of the sheet via `ClipRect`/`OverflowBox`) and `StepSelector` ("Number of prints",
     starts 2, min 2, step 2, no max).
@@ -1088,14 +1092,17 @@ Every step ends with this checklist:
   uploads the GIF once it's ready, under its saved `animation_*.gif` name (`makeAndSaveGif`
   returns a `GuestGif` record, `(bytes, file)`, with `file` null if saving failed).
   `_printSheet` uploads each saved `final_composite_*.png`
-  after printing. Uploads never throw or block the guest; failures only `debugPrint`.
+  as soon as it's saved, **before printing** (`saveAndPrint(onSaved:)`), so a failed print, or a
+  print version that can't be made, still uploads (user's decision, 2026-12-20). Uploads never throw or block the guest; failures only `debugPrint`.
 - **Flow (user's decisions):** Print → **share screen** (`lib/screens/share_screen.dart`,
   `_Screen.share`) instead of the "Sent to print" popup.
   - Heading: "Sent to print!", or "Couldn't print — please ask for help" in red. **A failed print
     still goes to the share screen.**
   - The GIF (800×450) beside a "Scan for your photos" QR code (`qr_flutter`, 360×360, key
     `drive-qr`). Each panel: no future = no panel, spinner while waiting, hidden on `null`.
-  - **Done**, or **60 s with no taps** (any tap restarts it) → `_toTitle`. `onDone` fires once.
+  - **Done**, or **60 s after opening** (taps no longer restart it: user's decision, 2026-12-20) → `_toTitle`. `onDone` fires once.
+    The seconds left show at the top right, level with the heading (user's request, 2026-12-20;
+    `CountdownController`, `Key('time-left')`).
   - The GIF and QR were moved off the print screen. Print hands over via `onPrinted(bool)`, so
     there's **one print per visit** to the print screen.
   - **Nothing to share** (`_gif` and `_driveFolder` both `null`): `onPrinted` is `null`, and the
@@ -1191,9 +1198,12 @@ Every step ends with this checklist:
     - **Re-arm at each new photo.** `CameraScreen` calls `rearm()` whenever it starts a
       countdown (`_startCountdown`, retries) and, with `autoStart` off, when it starts waiting
       after a photo. A guest who keeps a palm up can shorten every photo.
-    - **Later countdowns stay 5 s.** A palm only acts while more than 3 s are left, so on
-      photos 2–4 it saves at most about a second and must go up early. That's accepted: the
-      palm mainly speeds up the first (10 s) photo.
+    - ~~Later countdowns stay 5 s.~~ **Superseded 2026-12-19:** every countdown is 10 s, the
+      sound starts at 3 s and a palm cuts to 2 s (acting only while more than 2 s are left).
+      The palm plays the sound itself only when its countdown is shorter than `timerSoundAt`
+      (else the countdown's own tick plays it; never twice). Tests: `camera_screen_test.dart`.
+    - **Range: `minHandHeight` stays 0.15 (user's decision, 2026-12-19)** after the user found
+      a palm doesn't reach very far: the hand must be 15 % of the picture height.
     - The earlier version reset on 2 consecutive misses (300 ms grace). With borderline
       confidence a steady palm kept restarting and never triggered. `hasOpenPalm(hands)` applies the
     confidence and hand-size filter; it uses the box's vertical extent, because boxes can be
@@ -1348,18 +1358,20 @@ Every step ends with this checklist:
     canvas: the art shows small and off-centre, and the invisible margin catches taps.
   - Trimmed with stdlib Python (no PIL on this Mac) to find the alpha bounding box, then
     `sips --cropOffset y x -c h w` and `sips -Z`. Originals are kept outside the repo.
-  - `timer_tree.png` 474×720 is the only built-in button art left (the rest was removed; see
-    below).
+  - No built-in button art is left (`timer_tree.png` was removed on 2026-12-22; without a
+    theme's `timer.png` the countdown is the same big outlined seconds on their own).
 - **START** replaced `DecorativeButton` on the title screen. Today it is `StartButton`
   (`lib/widgets/start_button.dart`): the code-drawn red ribbon (`RibbonPainter`: notched tails,
   gold inset outline), bottom-centre, 80 px from the bottom; hover 1.03, pressed 0.95 with a
   darker ribbon, disabled 50 %. A theme can replace it with its own picture (see "START from
   the theme").
-  - **`DecorativeButton` is kept** (with its tests), unused, in case the user wants it back.
-- **`TreeTimer` (`lib/widgets/tree_timer.dart`)** replaces the circle timer on the camera screen.
+  - `DecorativeButton` was kept unused until 2026-12-22, then removed with its tests (user's decision).
+- **`CameraTimer` (`lib/widgets/camera_timer.dart`; `TreeTimer` until 2026-12-22)** replaces the circle timer on the camera screen. **No "Time's up!" since 2026-12-22 (user's decision):** at 0 the timer hides while the photo is taken; the circle/pill timer badge was removed, `BadgeLabel` is the photo counter only.
   - The tree is **220 high** (user: 160 was too small) in an `OverflowBox`, so it overhangs
     the 160 px top bar into the margin above and the gap below; the preview doesn't move.
-    The seconds sit in a red, gold-ringed circle (0.42 × the height) on the lower branches.
+    The seconds are written big across the branches (0.5 × the height, cream, thick dark
+    outline, slightly fattened for thin pack fonts), so they don't depend on the theme's colours.
+    Until 2026-12-20 they sat in a small red, gold-ringed circle (user: more prominent).
   - The number pops (1.25 → 1, 300 ms, `easeOutBack`) on each tick.
   - "Time's up!" still uses `BadgeLabel.timer(seconds: null)`.
 - **Backgrounds:** the camera, selection, print and share screens now use
@@ -1378,6 +1390,9 @@ Every step ends with this checklist:
   - the **photo counter** (`BadgeLabel.counter`, `BadgeShape.counter`, `counterArtSize`
     260×200) shows "Photos" over "N / 4" and overhangs the 160 px top bar (`OverflowBox`), like
     the timer tree.
+  - **Stepper art growing on hover was clipped** (user saw the bauble cut, 2026-12-19): a
+    `ButtonStyle.backgroundBuilder` makes buttons default to `Clip.antiAlias`;
+    `_StepButton` passes `clipBehavior: Clip.none`.
   - A hand-drawn regular button was tried and reverted the same day: `ThemedButton` is the
     red/gold rounded button (step 4 + step 24 colours).
 - **Not checked on screen yet:** the art's size and placement, and DynaPuff at each text size
@@ -1727,6 +1742,10 @@ Every step ends with this checklist:
     `CustomPaint` (`Key('film-grain')`), used by the Look screen and the selection tiles.
   - Tests: `film_grain_test.dart` (3), Film grain in the composite and GIF tests, the Look
     screen and selection tile tests, `only Film has grain`.
+  - **Slide Film (2026-12-19, added by the user):** `PhotoFilter.slideFilm` (`slide_film`,
+    after Film): saturation 1.1, contrast 1.1, a slight warm gain and `bOff: -5`, grain 0.20.
+    Tests: "only the film looks have grain", labels. 8 look tiles still fit on one line
+    (8 × 150 + 7 × 16 = 1312 of ~1350 px); a 9th would wrap.
 - **User's on-screen checklist (pending)**, run with `tool/flutter.sh run -d macos`:
   - [ ] After the 4th photo, "Pick your look" opens; the 4 photos and 7 tiles fit, labels are readable.
   - [ ] Tapping a tile changes all 4 photos at once; the gold ring moves.
@@ -1780,7 +1799,7 @@ Every step ends with this checklist:
   scales it.** The title screen has one `TitleScreen.margin` (40) around the picture (canvas
   edges and START) and START at `startBottom` (80) from the bottom; the picture is
   contain-fitted and centred in that area (1840×800 at 1920×1080, so about 1170×800 for the
-  built-in one). No per-picture padding. README → theme packs states the rule for pack authors.
+  built-in one). No per-picture padding. `assets/README.md` → Themes states the rule for pack authors.
 - **The tree art was removed from START (user's request, "so the scale can change"):**
   `ThemeArt.start` is nullable and null in `builtIn`; "New theme from built-in" no longer
   copies it.
@@ -1810,8 +1829,8 @@ Every step ends with this checklist:
   2 px red border, gold 36 px). With art, the layouts above apply.
 - The built-in drawings were deleted from the repo on 2026-12-18 (user's decision), with
   `ThemeArt.counterAsset` / `stepperAsset`. Widget tests use in-memory images of the pack sizes
-  (`frameImage(1089, 839)`, `frameImage(252, 300)`). `assets/ui/buttons/` holds only
-  `timer_tree.png`.
+  (`frameImage(1089, 839)`, `frameImage(252, 300)`). `assets/ui/buttons/` is empty
+  since 2026-12-22.
 - Tests: `badge_label_test.dart`, `step_selector_test.dart` (both looks), camera screen
   counter text, theme pack.
 
@@ -1909,7 +1928,15 @@ Every step ends with this checklist:
   `OCC-Christmas-Strips-0N-<name>.jpg`, each with a `.print.jpg` + `.print.json`
   (print slot 1 ≈ [82, 123, 475, 326]). `templates_test.dart` "installed frames" checks each
   has a matching print version.
-- **Not checked on screen yet:** a real print version in a pack, then a real SELPHY print.
+- **Print slots cover the window trail (2026-12-21, user's request):** a light brown dotted
+  trail sits 2–5 px outside each print window, so every `.print.json` slot grew by 6 px on each
+  side (slot 1 = [76, 117, 486, 338]). Don't regenerate them with `find_slots` (it finds the
+  bare window). The user's extended print versions with 5 / 23 / 35 px margins (in
+  `~/Downloads/designs/extended_templates*`) got the same 6 px.
+- **Built-in print versions = the 23 px set (2026-12-21, user's request):** the 7
+  `assets/templates/*.print.{jpg,json}` were replaced by `extended_templates_23px` (the set the
+  `christmas-2026` theme uses; slot 1 = [61, 100, 501, 346]). The screen frames are unchanged.
+- **Real printers tested (user, 2026-12-22)** through the print server.
 
 ### Gestures + auto countdown as admin switches (2026-12-18, user's request)
 - **User's decisions:** both are switches under **Guest options** (like Colour looks), saved in
@@ -1931,6 +1958,8 @@ Every step ends with this checklist:
 - Tests: `settings_service_test.dart` (3), `admin_screen_test.dart` group (4),
   `app_gestures_test.dart` (gestures off → no frames; both off → Capture hint),
   `camera_screen_test.dart` (Capture-only waiting; no Capture button → counts down).
+- **Checked on screen by the user (2026-12-19):** both Guest options switches work, and
+  gestures work (at close range; see the range note in step 23).
 
 ### Selection screen titles (2026-12-18, user's request)
 - A **"Choose a template"** title (`SelectionScreen.title`, 40 px, like "Pick your look") on
@@ -1939,6 +1968,147 @@ Every step ends with this checklist:
   the line under the swatches is now **"Select a template here"**
   (`SelectionScreen.templateHint`). "Preview" grew to 32 px like the hints. Test: "title on
   top; photo hint under the photos; template hint under the swatches".
+- **Two-column frame (2026-12-19, user's request):** both rows (preview + photos, swatches +
+  buttons) use `_columns(left:, right:)`: a centred `SelectionScreen.contentWidth` (1310) box
+  with a `leftWidth` (480) left column, a `Spacer`, and right-aligned content. So the swatches
+  and "Select a template here" are centred under the preview box, and the photo grid, the hint
+  and the Back/Start Over/Next buttons all end at the same right edge. Swatch `Wrap`: spacing
+  10 (7 × 60 + 6 × 10 = 480, one line), centred, more wrap. The photo hint is right-aligned,
+  max `contentWidth − leftWidth − 60`. Widen `contentWidth` for a bigger gap (it replaced the
+  user's 200 px spacers; same 200 px gap). Test: "swatches centred under the preview; photos
+  and buttons share the right edge".
+- **The photo hint is centred under the photo grid** (2026-12-19, user's request; it was
+  right-aligned): a `_gridWidth` (630) box with an `OverflowBox` of up to `contentWidth −
+  leftWidth − 60`, so a hint wider than the grid overflows equally both sides; scales down
+  only if a wide font wouldn't fit.
+- **Preview timing log (2026-12-19, debug builds only):** the user found switching templates
+  laggy with Film. Each `compose` logs `Compose <frame> [<look>]: N ms = frame, photos (decoded
+  / cached), raster (size)`, and `_buildPreview` logs `Preview: <frame> · <look> · N ms`. No
+  fix yet (user's decision): measure first. Candidates: compose the preview at 0.5 scale,
+  coalesce taps (superseded taps still render today), decode-cache buckets (the photo cache is
+  keyed by exact slot size), cheaper grain.
+
+### Start Over, button types and bigger screens (2026-12-20, user's requests)
+- **`StartOverBar`** (`lib/widgets/start_over_bar.dart`) wraps the bottom row of the Look,
+  selection and print screens: Start Over at the **bottom left** (x = 60), level with the other
+  buttons, at most `maxButtonWidth` (335), shrinking for a wider pack font.
+  - It **asks first** ("Start over?": Keep going / Start Over; a tap outside = keep going), via
+    `showThemedDialog` (`lib/widgets/themed_dialog.dart`, also the print screen's popup).
+    **The camera's Back does not ask (user's decision).**
+  - Null `onStartOver` = disabled; the print screen does this while printing, so the popup can't
+    stay open over the share screen.
+- **Two button types (names agreed with the user: *forward* and *back*):** `ThemedButton` is
+  forward (red/gold), or `back: true` (Back, Back to Selection, Start Over: background fill, red
+  text, 2 px gold border). If the theme's red is too pale for its background (contrast < 2, e.g.
+  the user's white `red`), back text is gold. Packs customise each:
+  - `theme.json` `"buttons": {"forward"|"back": {"fill", "text", "border", "iconAnimation"}}` →
+    `ButtonOverrides` in `AppPalette` (`forwardButton`, `backButton`); unset = the base colours.
+  - `buttons/forward.png`, `back.png`, exactly 480×160, drawn at the button's height with
+    `centerSlice`: the ends (`ThemeArt.buttonEnd`, 100 px) keep their shape.
+  - `buttons/forward_icon.png`, `back_icon.png` (any size) beside the label, also on the START
+    ribbon. `IconMotion` (`lib/widgets/icon_motion.dart`): swing / spin / bounce / pulse / none,
+    neutral on purpose (user: not always a bell). `"stepper": {"iconAnimation"}` moves the − / +
+    art (default none).
+  - `TapMotion` plays 600 ms and acts after 400 ms; extra taps are ignored, and the tap is dropped
+    if the screen or popup changed meanwhile. `instant: true` (Capture) and the stepper don't wait.
+- **No red text on the guest screens' background** (user's decision; their theme's `red` is white):
+  "Type your name to print", "Couldn't print" and the chosen look's name are gold like the rest.
+- **Easier to tap (user's request):** button text 40 px, padding 36×48 (was 32, 20×40); START
+  760×140; plain − / + 100×100, count box 140×100; keyboard keys 120×100; name box 100 high.
+- **Bigger buttons and images** (all guest buttons are `ThemedButtonSize.regular` now):
+  - Selection: photos 560×315 (were 300×225); the swatches (70 px) and their hint sit **directly
+    under the preview** in a 560 px right column (photos ① left, preview + templates ② right, so
+    guests read them in order; swapped 2026-12-20, user's idea); the buttons have their own full-width row. The
+    preview takes the height left over (at least 600). Supersedes the `contentWidth` / `_columns` layout above.
+  - Look: photos 620×349 (were 560×315). The tiles (180×135) are a 2-column panel
+    on the right of the photos (user's idea, 2026-12-20; before that a row between the buttons).
+    8 looks fit; **more scroll up and down**, with a gold bar left of the tiles while touched.
+    Coming back scrolls to the chosen look.
+  - Print: the preview fills the panel (600 wide, about 750 high); stepper + name box scaled up together.
+  - Share: GIF 1000×562 (was 800×450), QR box 500 (was 360).
+- `test/screens/real_font_layout_test.dart` lays these screens out in the real DynaPuff
+  (`test/support/app_font.dart`); the default test font is much wider.
+- Film's grain is **0.1** now (user's decision; was 0.20; Slide Film's is 0.05 since 2026-12-22, see below); the grain tests'
+  thresholds match.
+- **Not checked on screen yet.**
+
+### Print count capped at 10 (2026-12-20, user's request)
+- `PrintScreen.maxPrints` = 10 sheets per Print press; + is dimmed at the limit.
+- The stepper's caption comes from the theme: `"stepperLabel"` in `theme.json` (≤ 60 characters,
+  `""` hides it) → `ThemeArt.stepperLabel`, default "Number of prints (1 print = 2 strips)"
+  (user's wording).
+
+### GIF without dithering (2026-12-20)
+- The user saw discoloured pixels with the Cool look. The GIF had them with every look: the
+  default Floyd–Steinberg dithering put ~2.5 % of pixels visibly off-colour. `encodeGif` now uses
+  **octree colours and no dithering** (~0.06 %; smaller and faster too). The print sheet was clean.
+  Supersedes the NeuQuant / dither note in step 22c.
+
+### Text sizes (2026-12-20, user's decision)
+- One size per role, set only in `AppText` (read through `palette.text.*`): `title` **64** (the four
+  screen titles), `button` 40 (also popup titles and the share screen's "Your GIF" / "Scan for your photos"), `heading` **32** (section headings, hints),
+  `label` 24 (small text, look names). Don't override `fontSize` in a screen. Supersedes the
+  title sizes in earlier notes.
+
+### Button labels and no panel line (2026-12-21, user's requests)
+- Buttons say where they lead: Look "Next: Choose Template"; selection "Back to Looks" and
+  "Next: Print"; print "Back to Templates" (was Back to Selection). (The notes above still call them Next and Back.)
+- The gold line under the title on the print and share screens (Python's panel border) is gone, so
+  all four screens match; its 33 px went to the preview.
+
+### Print button without a name (2026-12-21, user's request)
+- Until a name is typed, the disabled Print button itself reads "Type your name to print" (was a
+  line under the name box).
+
+### Screen margins (2026-12-21, user's decision)
+- The bottom margin is **20** on the camera, Look, selection, print and share screens. The title
+  screen has its own `TitleScreen.startBottom` (40).
+
+### Popup size (2026-12-21, user's request)
+- `showThemedDialog` lays its popup out on a 1920×1080 box scaled like `DesignCanvas`. Before, it
+  was in raw screen pixels and looked huge on a Mac window or iPad. Its buttons use
+  `ThemedButtonSize.compact` (padding 16×32, text 32).
+
+### Camera top bar heights (2026-12-21, user's request)
+- Back and Capture are as tall as the plain photo counter (`BadgeLabel.counterHeight`, 132); the
+  bar's columns are 2:3:3:2 (Python: 1:2:2:1) so the buttons don't shrink, and the buttons sit at the outer edges. A theme's counter art
+  keeps its own size (260×200).
+
+### Preview close-up (2026-12-20, user's request)
+- On "Choose a template" and the print screen (user's decision): `CloseUpPreview` puts a
+  magnifying glass on the preview; a tap opens `SheetCloseUp` (both in
+  `lib/widgets/sheet_close_up.dart`; `leftHalf` for half-sheet frames), a layer inside
+  the `DesignCanvas` showing the same full-size `ui.Image` at `SheetCloseUp.scale` (0.75 of print
+  size; the user doesn't want 100 %), dragged up and down. A tap anywhere or Close shuts it.
+  Chosen over + / − buttons (less effort, fewer controls).
+
+### Select all + button sounds (2026-12-21, user's requests)
+- **Select all** (`Key('select-all')`, `SelectionScreen.selectAllLabel`): only when the catalog
+  has a single photo count n > 1 (e.g. 4-photo frames only) and at least n photos. Compact
+  button at the right end of the hint line under the photos (line 80 high). Picks the first n
+  photos **in the order taken**, replacing the picks; select only (no Clear), dimmed while the
+  picks already are exactly that. The hint then reads "① Select to rearrange the order of the
+  n photos" (`selectionHint`).
+- **Button sounds per kind (user's choice: the kinds `theme.json` styles):** a pack's
+  `sounds/forward.*`, `back.*`, `stepper.*` (.wav/.mp3/.m4a) → `LoadedTheme.buttonSounds`
+  (`Map<ButtonSound, String>`) → `SoundService.load(buttons:)` / `playButton(kind)`. **No
+  built-in button sounds**: missing or broken = silent (no warning). Widgets reach them through
+  `ButtonSoundScope` (`lib/widgets/button_sound_scope.dart`, in the shell under
+  `ThemeArtScope`; none = silent). `TapMotion.tapped(sound:)` plays at the tap, before the
+  motion's wait; ignored extra taps are silent. ThemedButton = forward, or back with
+  `back: true` (so Start Over and popup buttons too); StartButton = start (own sound since the same day); stepper − / + =
+  stepper. The name keyboard and admin screen are silent.
+- Tests: `selection_screen_test.dart` (Select all; hints with the user's ①),
+  `button_sound_scope_test.dart` (4), `sound_service_test.dart`, `theme_pack_test.dart`.
+
+- **Select sound + smaller Select all (2026-12-21, user's requests):** `ButtonSound.select`
+  (`sounds/select.*`) plays on photo tiles, template swatches, look tiles and Select all; picking
+  and unpicking sound the same. `ThemedButton(sound:)` overrides the forward/back default.
+  **Select all is an icon button (2026-12-22, user's request):** `_SelectAllButton` in
+  `selection_screen.dart`, a 72 px square in the forward colours (never the theme's
+  `forward.png`) with `Icons.library_add_check`; semantics "Select all". **START has its own
+  `ButtonSound.start`** (`sounds/start.*`; user's request), no longer forward. **No haptics:** the iPad has
+  no haptic motor, Flutter's haptics do nothing on macOS, and kiosk touchscreens have none.
 
 ### START from the theme (2026-12-18, user's decisions)
 - A pack's **`buttons/start.png` replaces the ribbon** (the drawing carries the word): any size
@@ -1962,6 +2132,24 @@ Every step ends with this checklist:
   `title_screen_test.dart` ("START from the theme": a pack word; a picture replaces the ribbon,
   stays within 800×240, is tappable, keeps the label for screen readers), `app_palette_test`
   (ribbon recolours, now on `StartButton`).
+- **Checked on screen by the user (2026-12-19):** `startLabel` from a pack's `theme.json`.
+
+### Transparent photo windows (2026-12-19, user's request)
+- The slot finder (`lib/config/slot_finder.dart`, shared with `tool/find_slots`) accepts
+  transparent windows. **A frame with ≥ 1 % see-through pixels (`aNormalized < 0.5`) is judged
+  by transparency alone**; only fully opaque frames use the near-white rule. Counting both
+  failed on the user's mock (transparent windows on near-white paper: the white background
+  merged the column bands → 3 wrong slots). Black/coloured windows are still not found (write
+  the JSON by hand). Compositing already handled transparent windows (white background → frame
+  → photos). The admin "No photo windows found" message says "white or transparent".
+- Tests: `slot_finder_test.dart` (transparent found; transparent on a white background finds
+  exactly the windows; black not).
+- **`~/Downloads/mock-template.png`** (the user's test frame, outside the repo), re-exported
+  with transparent windows: 6 solid 491×323 windows, 2 columns. `mock-template.json` next to
+  it is the finder's output (`"photos": 3`; left 94,68 / 91,454 / 85,850; right 667,65 /
+  666,454 / 666,854), checked against an exact pixel measurement. (A first JSON, measured
+  from the earlier black-window export, was replaced.)
+- **Checked on screen by the user (2026-12-19):** the mock template works as a pack frame.
 
 ### Pre-existing issue (resolved in step 19)
 - The template `test/widget_test.dart` (a broken counter test) was replaced by an app-shell
@@ -1972,7 +2160,7 @@ Every step ends with this checklist:
 | 0 | `pubspec.yaml`, `assets/` | done |
 | 1 | `lib/theme/app_theme.dart` | done |
 | 2 | `lib/widgets/design_canvas.dart` | done |
-| 3 | `lib/widgets/decorative_button.dart` | done |
+| 3 | `lib/widgets/decorative_button.dart` | done (removed 2026-12-22) |
 | 4 | `lib/widgets/themed_button.dart` | done |
 | 5 | `lib/widgets/badge_label.dart` | done |
 | 6 | `lib/widgets/step_selector.dart` | done |
@@ -1986,13 +2174,13 @@ Every step ends with this checklist:
 | 14 | `lib/services/camera/camera_service.dart` | done |
 | 15 | `lib/services/camera/plugin_camera_service.dart` | done (needs real Windows/iPad check) |
 | 16 | `lib/services/camera/macos_camera_service.dart` | done (builds ✓ on published plugin; real-camera run needs a screen, step 19+) |
-| 17 | `lib/services/printer_service.dart` (+ Flutter 3.50 upgrade) | done (needs real SELPHY check) |
+| 17 | `lib/services/printer_service.dart` (+ Flutter 3.50 upgrade) | done (real printers tested through the print server, 2026-12-22) |
 | 18 | `lib/screens/title_screen.dart` | done |
 | 19 | `lib/screens/camera_screen.dart` (+ background variants, early app shell) | done |
 | 20 | `lib/screens/selection_screen.dart` (+ fake camera moved to tests) | done |
 | 21 | `lib/screens/print_screen.dart` | done |
 | 22 | App shell finishing (`lib/app.dart`) — see list below | done (22a–22g) |
-| 23 | Hand-gesture capture (23a–23e done; needs a real-palm check on the Mac and the iPad) | in progress |
+| 23 | Hand-gesture capture (23a–23e done; tested on the Mac and the iPad, 2026-12-22; Windows pending) | done (macOS/iPad) |
 | 24 | Cuter "three trees" UI: OKLCH colours, DynaPuff, hand-drawn START and timer (see below) | in progress (on-screen check pending) |
 | 25 | Flexible frame templates: JSON sidecars, full-sheet preview, slot finder (see above) | done (OCC frames installed; old frames moved out; on-screen check pending) |
 | 26 | Theme packs + admin screen (see above) | done (needs an on-screen check; Windows `openFolder` not compiled yet) |
@@ -2019,9 +2207,19 @@ to do:
 - **Verify on real hardware:** the Mac camera (first `flutter run`), the Windows camera and
   SELPHY, and the iPad.
 
+### Test cleanup (2026-12-22, user's request)
+- Removed ~32 low-value tests: `DecorativeButton` (widget removed too), the test-only
+  `FakeCameraService` group, camera-choice rules repeated per camera service (kept in
+  `camera_choice_test.dart`; one wiring test per service stays), the installed-frames group
+  (it pinned the current artwork), stale Python timings / print-stepper rules, constant
+  re-reads (kiosk/printer/gesture defaults, look labels, `byId`, oklch alpha), and the old
+  built-in background-variant tests (one synthetic variant-picking test replaces them).
+- **Don't add tests that only re-read a constant, pin the current artwork, or test test
+  helpers.**
+
 # To be resolved
 
-- The photos being printed are slightly outside of the boundaries: **frames get a `Name.print.png` version with the margins drawn in (2026-12-17)**; check on the real SELPHYs
-- Adding hand gestures to capture (step 23: built for macOS/iPad; real-palm check pending; Windows pending)
-- Improving sharpness of the photo
+- The photos being printed are slightly outside of the boundaries: **frames get a `Name.print.png` version with the margins drawn in (2026-12-17)**; real printers tested by the user (2026-12-22)
+- Adding hand gestures to capture (step 23: tested on macOS and the iPad, 2026-12-22, camera included; Windows pending)
+- Improving sharpness of the photo: **caused by the video capture card in the current setup (user, 2026-12-19)**, not the app; photos come from the camera as-is. Revisit with a different capture path, not in code
 - Smoothen the animations/ sounds

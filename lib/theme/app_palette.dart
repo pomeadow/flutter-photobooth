@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'app_theme.dart';
@@ -8,7 +10,8 @@ import 'oklch.dart';
 /// palette ([AppColors]); a pack's `theme.json` makes another one with
 /// [AppPalette.fromBase].
 ///
-/// Only these three colours are themeable. White flash, the disabled fill
+/// Only these three colours are themeable, plus each button type's own
+/// ([ButtonOverrides]). White flash, the disabled fill
 /// and the text on counter art stay fixed in [AppColors] / [AppText].
 @immutable
 class AppPalette {
@@ -19,6 +22,8 @@ class AppPalette {
     required this.gold,
     required this.background,
     this.fontFamily,
+    this.forwardOverrides = ButtonOverrides.none,
+    this.backOverrides = ButtonOverrides.none,
   });
 
   /// A palette from its three base colours. Hover and pressed shades move only
@@ -53,6 +58,12 @@ class AppPalette {
     return oklch((c.l + dl).clamp(0.0, 1.0), c.c, c.h);
   }
 
+  /// WCAG contrast ratio of two opaque colours: 1 (the same) to 21.
+  static double contrast(Color a, Color b) {
+    final la = a.computeLuminance(), lb = b.computeLuminance();
+    return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+  }
+
   /// Buttons, badges, the START ribbon, the timer circle.
   final Color red;
   final Color redHover;
@@ -72,13 +83,57 @@ class AppPalette {
   String get font => fontFamily ?? AppFonts.display;
 
   /// This palette with [family] as its font (null = the built-in font).
-  AppPalette withFont(String? family) => AppPalette(
+  AppPalette withFont(String? family) =>
+      _with(family, forwardOverrides, backOverrides);
+
+  /// This palette with a pack's own button colours.
+  AppPalette withButtons({
+    ButtonOverrides forward = ButtonOverrides.none,
+    ButtonOverrides back = ButtonOverrides.none,
+  }) => _with(fontFamily, forward, back);
+
+  AppPalette _with(
+    String? family,
+    ButtonOverrides forward,
+    ButtonOverrides back,
+  ) => AppPalette(
     red: red,
     redHover: redHover,
     redPressed: redPressed,
     gold: gold,
     background: background,
     fontFamily: family,
+    forwardOverrides: forward,
+    backOverrides: back,
+  );
+
+  /// A pack's own button colours; unset ones follow the base colours.
+  final ButtonOverrides forwardOverrides;
+  final ButtonOverrides backOverrides;
+
+  /// The way forward (Next, Print Photo, …): red with gold.
+  ButtonColours get forwardButton => forwardOverrides._over(
+    ButtonColours(
+      fill: red,
+      hover: redHover,
+      pressed: redPressed,
+      text: gold,
+      border: gold,
+    ),
+  );
+
+  /// The ways back (Back, Start Over): background with red text, a little
+  /// gold on hover and press.
+  ButtonColours get backButton => backOverrides._over(
+    ButtonColours(
+      fill: background,
+      hover: Color.lerp(background, gold, 0.15)!,
+      pressed: Color.lerp(background, gold, 0.35)!,
+      // A theme may use a pale red (white buttons): then the text would
+      // vanish on the background.
+      text: contrast(red, background) < 2 ? gold : red,
+      border: gold,
+    ),
   );
 
   /// The palette from the nearest [PaletteScope], or [christmas] if there is
@@ -120,16 +175,84 @@ class AppPalette {
       other.redPressed == redPressed &&
       other.gold == gold &&
       other.background == background &&
-      other.fontFamily == fontFamily;
+      other.fontFamily == fontFamily &&
+      other.forwardOverrides == forwardOverrides &&
+      other.backOverrides == backOverrides;
 
   @override
-  int get hashCode =>
-      Object.hash(red, redHover, redPressed, gold, background, fontFamily);
+  int get hashCode => Object.hash(
+    red,
+    redHover,
+    redPressed,
+    gold,
+    background,
+    fontFamily,
+    forwardOverrides,
+    backOverrides,
+  );
 
   @override
   String toString() =>
       'AppPalette(red: $red, gold: $gold, '
       'background: $background, font: $font)';
+}
+
+/// One button type's colours, ready to draw.
+@immutable
+class ButtonColours {
+  const ButtonColours({
+    required this.fill,
+    required this.hover,
+    required this.pressed,
+    required this.text,
+    required this.border,
+  });
+
+  final Color fill;
+  final Color hover;
+  final Color pressed;
+  final Color text;
+  final Color border;
+}
+
+/// The colours a theme pack sets for one button type; null = follow the
+/// palette's base colours.
+@immutable
+class ButtonOverrides {
+  const ButtonOverrides({this.fill, this.text, this.border});
+
+  static const none = ButtonOverrides();
+
+  final Color? fill;
+  final Color? text;
+  final Color? border;
+
+  /// [base] with these colours; a set fill gets its own hover and pressed
+  /// shades.
+  ButtonColours _over(ButtonColours base) {
+    final fill = this.fill;
+    return ButtonColours(
+      fill: fill ?? base.fill,
+      hover: fill == null
+          ? base.hover
+          : AppPalette.shade(fill, AppPalette.hoverLightness),
+      pressed: fill == null
+          ? base.pressed
+          : AppPalette.shade(fill, AppPalette.pressedLightness),
+      text: text ?? base.text,
+      border: border ?? base.border,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ButtonOverrides &&
+      other.fill == fill &&
+      other.text == text &&
+      other.border == border;
+
+  @override
+  int get hashCode => Object.hash(fill, text, border);
 }
 
 /// The [AppText] styles in a palette's font, the gold ones recoloured.
@@ -141,6 +264,7 @@ class AppPaletteText {
       decorativeButton = _in(AppText.decorativeButton, font, colour),
       button = _in(AppText.button, font, colour),
       counter = _in(AppText.counter, font, colour),
+      title = _in(AppText.title, font, colour),
       heading = _in(AppText.heading, font, colour),
       label = _in(AppText.label, font, colour),
       stepperValue = _in(AppText.stepperValue, font, colour),
@@ -154,6 +278,7 @@ class AppPaletteText {
   final TextStyle decorativeButton;
   final TextStyle button;
   final TextStyle counter;
+  final TextStyle title;
   final TextStyle heading;
   final TextStyle label;
   final TextStyle stepperValue;

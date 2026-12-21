@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../config/photo_filters.dart';
+import '../services/sound_service.dart';
 import '../theme/app_palette.dart';
+import 'button_sound_scope.dart';
 import 'photo_look.dart';
 
 BorderSide _selectedBorder(BuildContext context) =>
@@ -47,7 +49,10 @@ class SelectableImage extends StatelessWidget {
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: onTap,
+          onTap: () {
+            ButtonSoundScope.play(context, ButtonSound.select);
+            onTap();
+          },
           child: Container(
             width: width,
             height: height,
@@ -120,7 +125,10 @@ class FrameSwatch extends StatelessWidget {
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: onTap,
+          onTap: () {
+            ButtonSoundScope.play(context, ButtonSound.select);
+            onTap();
+          },
           child: Container(
             width: diameter,
             height: diameter,

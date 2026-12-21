@@ -35,11 +35,23 @@ class PhotoFilter {
     'film',
     'Film',
     _chain([
-      _saturation(0.8),
-      _contrast(0.85),
+      _saturation(0.95),
+      _contrast(0.9),
       _gainOffset(r: 1.04, b: 0.94, rOff: 8, gOff: 6, bOff: 16),
     ]),
-    grain: 0.20,
+    grain: 0.1,
+  );
+
+  // Slide film look
+  static final slideFilm = PhotoFilter._(
+    'slide_film',
+    'Slide Film',
+    _chain([
+      _saturation(1.35),
+      _contrast(1.25),
+      _gainOffset(r: 1.0, g: 0.97, b: 1.03, rOff: -4, gOff: -8, bOff: 0),
+    ]),
+    grain: 0.05,
   );
 
   static final blackAndWhite = PhotoFilter._(
@@ -82,8 +94,9 @@ class PhotoFilter {
   /// Every built-in look, in the order guests see them; [original] first.
   static final List<PhotoFilter> presets = [
     original,
-    film,
     blackAndWhite,
+    film,
+    slideFilm,
     sepia,
     warm,
     cool,

@@ -29,15 +29,34 @@ Future<ui.Image> paintOnGrey({required double strength, int seed = 0}) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('texture: square, grey noise around mid-grey, made once', () async {
+  test('texture: see-through white and black specks, made once', () async {
     final texture = FilmGrain.texture;
-    expect(texture.width, FilmGrain.size);
-    expect(texture.height, FilmGrain.size);
+    expect(texture.width, FilmGrain.textureWidth);
+    expect(texture.height, FilmGrain.textureHeight);
     expect(identical(FilmGrain.texture, texture), isTrue);
-    final values = await greys(texture);
-    final mean = values.reduce((a, b) => a + b) / values.length;
-    expect(mean, closeTo(128, 8));
-    expect(values.toSet().length, greaterThan(15));
+    final data = await texture.toByteData(
+      format: ui.ImageByteFormat.rawStraightRgba,
+    );
+    final px = data!.buffer.asUint8List();
+    final white = <int>[], black = <int>[]; // their opacities
+    for (var i = 0; i < px.length; i += 4) {
+      if (px[i + 3] == 0) continue;
+      (px[i] > 127 ? white : black).add(px[i + 3]);
+    }
+    expect(white.length / (white.length + black.length), closeTo(0.5, 0.05));
+    expect(black.toSet().length, greaterThan(10));
+    double mean(List<int> v) => v.reduce((a, b) => a + b) / v.length;
+    expect(mean(white), lessThan(mean(black)), reason: 'white stands out more');
+  });
+
+  test('a very tall photo is covered to the bottom', () async {
+    final recorder = ui.PictureRecorder();
+    const rect = Rect.fromLTWH(0, 0, 50, 400);
+    final canvas = Canvas(recorder)
+      ..drawRect(rect, Paint()..color = const Color(0xFF808080));
+    FilmGrain.paint(canvas, rect, 0.5, seed: 5);
+    final px = await greys(await recorder.endRecording().toImage(50, 400));
+    expect(px.sublist(380 * 50).toSet().length, greaterThan(3));
   });
 
   test('paint speckles inside the rect only; 0 = nothing', () async {

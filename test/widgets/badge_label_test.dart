@@ -28,7 +28,6 @@ void main() {
       ThemeArtScope(
         art: ThemeArt(
           titleBackground: AppBackgrounds.solid,
-          timer: const AssetImage(ThemeArt.timerAsset),
           // A pack's counter.png (1089×839).
           counter: MemoryImage(Uint8List.fromList(frameImage(1089, 839))),
           instructions: const AssetImage(ThemeArt.instructionsAsset),
@@ -39,46 +38,5 @@ void main() {
     expect(find.text('Photos'), findsOneWidget);
     expect(find.text('1 / 4'), findsOneWidget);
     expect(tester.getSize(find.byType(BadgeLabel)), BadgeLabel.counterArtSize);
-  });
-
-  testWidgets('timer shows seconds, or "Time\'s up!" when null', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_wrap(BadgeLabel.timer(seconds: 5)));
-    expect(find.text('5'), findsOneWidget);
-
-    await tester.pumpWidget(_wrap(BadgeLabel.timer(seconds: null)));
-    expect(find.text("Time's up!"), findsOneWidget);
-  });
-
-  for (final seconds in [3, 10]) {
-    testWidgets('timer showing $seconds is a circle (width == height)', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_wrap(BadgeLabel.timer(seconds: seconds)));
-      final size = tester.getSize(find.byType(BadgeLabel));
-      expect(size.width, size.height);
-    });
-  }
-
-  testWidgets('"Time\'s up!" timer is a pill (wider than tall)', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_wrap(BadgeLabel.timer(seconds: null)));
-    final size = tester.getSize(find.byType(BadgeLabel));
-    expect(size.width, greaterThan(size.height));
-  });
-
-  testWidgets('badges hug content instead of filling the parent', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1920, 1080);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(_wrap(BadgeLabel.timer(seconds: null)));
-    final size = tester.getSize(find.byType(BadgeLabel));
-    expect(size.width, lessThan(1920));
-    expect(size.height, lessThan(1080));
   });
 }

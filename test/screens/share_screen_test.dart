@@ -89,12 +89,18 @@ void main() {
       expect(dones, 1);
     });
 
-    testWidgets('a tap restarts the countdown', (tester) async {
+    testWidgets('the time left shows at the top right; taps do not extend it', (
+      tester,
+    ) async {
       await pumpScreen(tester, idleTimeout: const Duration(seconds: 10));
+      expect(find.text('Closing in 10 s'), findsOneWidget);
+      final rect = tester.getRect(find.byKey(const Key('time-left')));
+      expect(rect.right, 1860);
+      expect(rect.bottom, lessThan(200));
       await tester.pump(const Duration(seconds: 8));
       await tester.tapAt(const Offset(100, 500));
-      await tester.pump(const Duration(seconds: 8));
-      expect(dones, 0, reason: '16 s total, but only 8 s since the tap');
+      await tester.pump();
+      expect(find.text('Closing in 2 s'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       expect(dones, 1);
     });

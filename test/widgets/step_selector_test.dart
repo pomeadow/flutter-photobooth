@@ -31,7 +31,7 @@ class _HostState extends State<_Host> {
           value: value,
           min: widget.min,
           max: widget.max,
-          label: 'Number of prints',
+          label: 'Number of prints (1 print = 2 strips)',
           onChanged: (v) => setState(() => value = v),
         ),
       ),
@@ -52,17 +52,17 @@ Future<void> _tapMinus(WidgetTester t) async {
 void main() {
   Size buttonSize(WidgetTester t) => t.getSize(find.byType(TextButton).first);
 
-  testWidgets('no theme art: plain 80×80 buttons, 120×80 box, no images', (
+  testWidgets('no theme art: plain 100×100 buttons, 140×100 box, no images', (
     t,
   ) async {
     await t.pumpWidget(const _Host());
-    expect(buttonSize(t), const Size(80, 80));
+    expect(buttonSize(t), const Size(100, 100));
     expect(find.byType(Image), findsNothing);
     expect(
       t.getSize(
         find.ancestor(of: find.text('2'), matching: find.byType(Container)),
       ),
-      const Size(120, 80),
+      const Size(140, 100),
     );
   });
 
@@ -71,7 +71,6 @@ void main() {
       ThemeArtScope(
         art: ThemeArt(
           titleBackground: AppBackgrounds.solid,
-          timer: const AssetImage(ThemeArt.timerAsset),
           // A pack's counter.png (1089×839) and stepper.png (252×300).
           counter: MemoryImage(Uint8List.fromList(frameImage(1089, 839))),
           stepper: MemoryImage(Uint8List.fromList(frameImage(252, 300))),
@@ -82,20 +81,6 @@ void main() {
     );
     expect(buttonSize(t), const Size(84, 100));
     expect(find.byType(Image), findsNWidgets(3));
-  });
-
-  testWidgets('print-screen config: starts 2, steps by 2, no max', (t) async {
-    await t.pumpWidget(const _Host());
-    expect(find.text('Number of prints'), findsOneWidget);
-    expect(find.text('2'), findsOneWidget);
-
-    for (var i = 0; i < 5; i++) {
-      await _tapPlus(t);
-    }
-    expect(find.text('12'), findsOneWidget);
-
-    await _tapMinus(t);
-    expect(find.text('10'), findsOneWidget);
   });
 
   testWidgets('cannot go below min', (t) async {

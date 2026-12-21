@@ -135,6 +135,35 @@ void main() {
     await expectLater(sounds.playShutter(), completes);
   });
 
+  test('button sounds: only the ones given; a broken one is silent', () async {
+    log = [];
+    effects = [];
+    sounds = SoundService(
+      createEffect: () {
+        final e = _FileFails(log);
+        effects.add(e);
+        return e;
+      },
+    );
+    await sounds.load(
+      buttons: {
+        ButtonSound.stepper: 'assets/sounds/stepper.m4a',
+        ButtonSound.back: '/pack/sounds/back.m4a', // fails to load
+      },
+    );
+    log.clear();
+    await sounds.playButton(ButtonSound.stepper);
+    await sounds.playButton(ButtonSound.back);
+    await sounds.playButton(ButtonSound.forward);
+    expect(log, ['stepper.m4a:play'], reason: 'no built-in button sounds');
+
+    log.clear();
+    await sounds.dispose();
+    expect(log, contains('stepper.m4a:dispose'));
+    await sounds.playButton(ButtonSound.stepper);
+    expect(log, isNot(contains('stepper.m4a:play')));
+  });
+
   test('theme sound files; a failing one falls back to built-in', () async {
     log = [];
     effects = [];

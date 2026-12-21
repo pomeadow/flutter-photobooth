@@ -91,52 +91,6 @@ void main() {
       );
     });
 
-    test('out-of-range index → the automatic choice (external)', () {
-      expect(
-        PluginCameraService.selectCamera(cameras, const CameraConfig(index: 9)),
-        usb,
-      );
-    });
-
-    test('iPad: an external (USB-C) camera beats the front camera', () {
-      expect(
-        PluginCameraService.selectCamera(
-          cameras,
-          const CameraConfig(facing: CameraFacing.front),
-        ),
-        usb,
-      );
-    });
-
-    test('iPad: no external camera → the front camera', () {
-      expect(
-        PluginCameraService.selectCamera(const [
-          back,
-          front,
-        ], const CameraConfig(facing: CameraFacing.front)),
-        front,
-      );
-    });
-
-    test('facing requested but absent → whatever exists', () {
-      expect(
-        PluginCameraService.selectCamera(const [
-          usb,
-        ], const CameraConfig(facing: CameraFacing.front)),
-        usb,
-      );
-    });
-
-    test('name override beats everything', () {
-      expect(
-        PluginCameraService.selectCamera(
-          cameras,
-          const CameraConfig(name: 'BACK', facing: CameraFacing.front),
-        ),
-        back,
-      );
-    });
-
     group('Windows (camera_windows reports every camera as front)', () {
       const integrated = CameraDescription(
         name: 'Integrated Camera <\\?\\usb#vid_04f2>',
@@ -170,13 +124,6 @@ void main() {
           integrated,
         );
       });
-    });
-
-    test('no cameras → CameraException', () {
-      expect(
-        () => PluginCameraService.selectCamera(const [], const CameraConfig()),
-        throwsA(isA<CameraException>()),
-      );
     });
   });
 

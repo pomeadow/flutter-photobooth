@@ -461,9 +461,6 @@ void main() {
   ) async {
     final bundle = FakeBundle({
       ...legacyFrameBundle().files,
-      for (final v in ThemeArt.builtIn.titleBackground.variants)
-        v.asset!: frameImage(16, 9),
-      ThemeArt.timerAsset: frameImage(474, 720),
       ThemeArt.instructionsAsset: frameImage(30, 20),
       SoundService.timerAsset: [1],
       SoundService.shutterAsset: [2],
