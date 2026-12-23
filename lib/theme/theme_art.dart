@@ -59,9 +59,8 @@ class ThemeArt {
   /// built-in look since 2026-12-21.
   final AppBackground? titleBackground;
 
-  /// Behind the look, template, print and share screens (a pack's
-  /// `background_screens.png`); null = plain. Not on the camera screen, which
-  /// the live picture fills.
+  /// Behind the camera, look, template, print and share screens (a pack's
+  /// `background_screens.png`); null = plain.
   final AppBackground? screensBackground;
 
   /// A pack's `buttons/start.png` (any size): the picture replaces the START

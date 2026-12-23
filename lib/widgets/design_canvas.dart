@@ -70,11 +70,12 @@ class AppBackgrounds {
   ]);
 }
 
-/// Fixed 1920×1080 design surface, scaled uniformly to fit any screen.
+/// Design surface 1920 wide and 1080–1440 high (taller on taller screens:
+/// [heightFor]), scaled uniformly to fit any screen.
 ///
-/// Children are laid out in *design pixels*, so sizes from the Python app
-/// (800×120 START button, 480×640 preview, …) can be used as-is and look the
-/// same on a 1080p kiosk, a laptop, or an iPad.
+/// Children are laid out in *design pixels*, so sizes look the same on a
+/// 1080p kiosk, a laptop, or an iPad; on taller screens the parts that expand
+/// get the extra height ([tallness]).
 ///
 /// Layers (bottom → top):
 /// 1. Plain [AppPalette.background] fill over the whole screen.
@@ -87,8 +88,28 @@ class DesignCanvas extends StatelessWidget {
   const DesignCanvas({super.key, required this.child, this.background});
 
   static const double width = 1920;
+
+  /// The canvas height on 16:9 and wider screens, and its minimum.
   static const double height = 1080;
   static const Size size = Size(width, height);
+
+  /// The tallest canvas (a 4:3 screen); taller screens get bands.
+  static const double maxHeight = 1440;
+
+  /// Canvas height for a [screen]: 1920 wide at the screen's shape, between
+  /// [height] and [maxHeight].
+  static double heightFor(Size screen) {
+    final ratio = screen.aspectRatio;
+    if (!ratio.isFinite || ratio <= 0) return height;
+    return (width / ratio).clamp(height, maxHeight);
+  }
+
+  /// Canvas height ÷ 1080 around [context]: 1 on 16:9 screens (and outside a
+  /// canvas), ~1.24 on a 2388×1668 iPad, 1.33 on 4:3.
+  static double tallness(BuildContext context) =>
+      (context.dependOnInheritedWidgetOfExactType<_CanvasHeight>()?.height ??
+          height) /
+      height;
 
   /// Background, e.g. [AppBackgrounds.solid].
   final AppBackground? background;
@@ -121,14 +142,33 @@ class DesignCanvas extends StatelessWidget {
                 );
               },
             ),
-          Center(
-            child: FittedBox(
-              fit: BoxFit.contain,
-              child: SizedBox(width: width, height: height, child: child),
-            ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final h = heightFor(constraints.biggest);
+              return Center(
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  child: SizedBox(
+                    width: width,
+                    height: h,
+                    child: _CanvasHeight(height: h, child: child),
+                  ),
+                ),
+              );
+            },
           ),
         ],
       ),
     );
   }
+}
+
+/// The canvas height, for [DesignCanvas.tallness].
+class _CanvasHeight extends InheritedWidget {
+  const _CanvasHeight({required this.height, required super.child});
+
+  final double height;
+
+  @override
+  bool updateShouldNotify(_CanvasHeight old) => height != old.height;
 }

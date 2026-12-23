@@ -20,8 +20,12 @@ const photos = ['p1.jpg', 'p2.jpg', 'p3.jpg', 'p4.jpg'];
 void main() {
   setUpAll(loadAppFont);
 
-  Future<void> pumpScreen(WidgetTester tester, Widget screen) async {
-    tester.view.physicalSize = const Size(1920, 1080);
+  Future<void> pumpScreen(
+    WidgetTester tester,
+    Widget screen, {
+    Size size = const Size(1920, 1080),
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(home: screen));
@@ -186,6 +190,82 @@ void main() {
       greaterThanOrEqualTo(740),
     );
   });
+
+  // Taller screens, in points: the user's iPad (2388×1668 px) and a 4:3 iPad.
+  for (final size in const [Size(1194, 834), Size(1366, 1024)]) {
+    final k = size.width / 1920; // screen pixels per canvas pixel
+
+    testWidgets('Look on $size: bigger tiles, photos unchanged', (
+      tester,
+    ) async {
+      await pumpScreen(
+        tester,
+        FilterScreen(
+          photoPaths: photos,
+          imageFor: image,
+          onNext: (_) {},
+          onStartOver: () {},
+        ),
+        size: size,
+      );
+      final photo = tester.getSize(
+        find.byKey(const ValueKey('look-photo-p4.jpg')),
+      );
+      expect(photo.width, closeTo(620, 0.5)); // getSize: canvas pixels
+      final tiles = [for (final f in PhotoFilter.presets) look(tester, f)];
+      expect(tiles.first.width / k, greaterThan(180));
+      expect(tiles.map((r) => r.left).toSet(), hasLength(2));
+      expect(
+        tiles.first.left,
+        greaterThan(
+          tester.getRect(find.byKey(const ValueKey('look-photo-p4.jpg'))).right,
+        ),
+      );
+    });
+
+    testWidgets('Selection and Print fit on $size', (tester) async {
+      await pumpScreen(
+        tester,
+        SelectionScreen(
+          photoPaths: photos,
+          catalog: TemplateCatalog([
+            for (var n = 1; n <= 7; n++)
+              FrameTemplate(
+                asset: 'assets/templates/photo_frame_vertical_0$n.png',
+                layout: FrameLayout.strip2x4,
+                designNumber: n,
+                colour: const Color(0xFF162D3E),
+              ),
+          ]),
+          imageFor: image,
+          buildPreview: (_, _) async => tinyImage(),
+          onNext: (_) {},
+          onBack: (_) {},
+          onStartOver: () {},
+        ),
+        size: size,
+      );
+      // Bigger template circles, wrapping to a second line.
+      final swatches = rects(tester, find.byType(FrameSwatch));
+      expect(swatches.first.width / k, closeTo(120, 0.5));
+      expect(swatches.map((r) => r.top).toSet(), hasLength(2));
+      await pumpScreen(
+        tester,
+        PrintScreen(
+          buildSheet: () async => tinyImage(),
+          printSheet: (_, _, _) async {},
+          onBack: () {},
+          onStartOver: () {},
+          previewFull: true,
+        ),
+        size: size,
+      );
+      expect(
+        tester.getSize(find.byKey(const Key('print-preview'))).height,
+        greaterThan(740),
+      );
+    });
+  }
 
   testWidgets('the cap fits Start Over in the built-in font', (tester) async {
     await tester.pumpWidget(

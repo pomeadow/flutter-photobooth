@@ -448,28 +448,37 @@ class _SelectionScreenState extends State<SelectionScreen> {
     );
   }
 
+  /// Template circle size: 70 on 16:9, growing with the canvas height to
+  /// 120 by the iPad's shape (2388×1668), ~93 on a 16:10 MacBook.
+  static double _swatchSize(BuildContext context) =>
+      (70 + (DesignCanvas.tallness(context) - 1) * 210).clamp(70, 120);
+
   Widget _swatches() => Opacity(
     opacity: _valid ? 1 : 0.4,
     child: IgnorePointer(
       ignoring: !_valid,
       child: Wrap(
-        // 7 swatches × 70 + 6 × 10 = 550: one line under the preview;
-        // more wrap to a second line (the preview gets shorter).
+        // 7 swatches × 70 + 6 × 10 = 550: one line under the preview on
+        // 16:9. Taller screens grow them (up to 120 on the iPad: 4 a line)
+        // and they wrap to a second line (the preview gets shorter).
         alignment: WrapAlignment.center,
         spacing: 10,
         runSpacing: 10,
         children: [
           for (final t in _swatchFrames)
-            FrameSwatch(
-              key: ValueKey(t.asset),
-              swatch: t.swatchAsset,
-              fallbackColor: t.colour,
-              diameter: 70,
-              selected: _valid && t == _template,
-              onTap: () => _chooseFrame(t),
-              semanticLabel: t.designNumber > 0
-                  ? 'Frame ${t.designNumber}'
-                  : 'Frame ${t.name}',
+            Builder(
+              // Inside the canvas, so the size sees its height.
+              builder: (context) => FrameSwatch(
+                key: ValueKey(t.asset),
+                swatch: t.swatchAsset,
+                fallbackColor: t.colour,
+                diameter: _swatchSize(context),
+                selected: _valid && t == _template,
+                onTap: () => _chooseFrame(t),
+                semanticLabel: t.designNumber > 0
+                    ? 'Frame ${t.designNumber}'
+                    : 'Frame ${t.name}',
+              ),
             ),
         ],
       ),

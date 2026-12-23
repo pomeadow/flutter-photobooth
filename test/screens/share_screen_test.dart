@@ -30,8 +30,9 @@ void main() {
     Future<Uint8List?>? gif,
     Future<DriveFolder?>? driveFolder,
     Duration idleTimeout = const Duration(seconds: 60),
+    Size screen = const Size(1920, 1080),
   }) async {
-    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.physicalSize = screen;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     dones = 0;
@@ -177,6 +178,29 @@ void main() {
       expect(find.byKey(const ValueKey('guest-gif')), findsOneWidget);
       expect(find.byKey(const ValueKey('drive-qr')), findsOneWidget);
       expect(tester.takeException(), isNull, reason: 'no overflow');
+      expect(
+        tester.getSize(find.byKey(const ValueKey('guest-gif'))),
+        const Size(994, 556), // inside the 3 px border
+        reason: 'unchanged on 16:9',
+      );
     });
+
+    // In points: the user's iPad (2388×1668 px) and a 4:3 iPad.
+    for (final screen in const [Size(1194, 834), Size(1366, 1024)]) {
+      testWidgets('GIF and QR grow on a taller $screen screen', (tester) async {
+        await pumpScreen(
+          tester,
+          gif: Future.value(tinyGif()),
+          driveFolder: Future.value(folder),
+          screen: screen,
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: 'no overflow');
+        // getSize: canvas pixels.
+        final gif = tester.getSize(find.byKey(const ValueKey('guest-gif')));
+        expect(gif.width, greaterThan(994));
+        expect(gif.width / gif.height, closeTo(1000 / 562, 0.01));
+      });
+    }
   });
 }

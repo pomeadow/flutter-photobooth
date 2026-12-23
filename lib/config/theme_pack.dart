@@ -22,7 +22,7 @@ import 'templates.dart';
 /// ```
 /// theme.json          {"name": "...", "startLabel": "START", "colours": {"red": "#A12F35", "gold": ..., "background": ...}}
 /// background.png      title background (any size; .jpg too); background_4x3.png optional
-/// background_screens.png   behind the look, template, print and share screens (+ _4x3)
+/// background_screens.png   behind the camera, look, template, print and share screens (+ _4x3)
 /// instructions.png    "how it works" picture above START (any size; .jpg too)
 /// frames/             frame images + JSON (same rules as assets/templates/)
 ///                     plus optional Name.print.png print versions

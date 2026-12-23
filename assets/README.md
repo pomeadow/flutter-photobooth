@@ -95,7 +95,7 @@ centres them. Backgrounds are the exception.
 |---|---|---|
 | `background.png` | Title screen, fills it | 16:9, e.g. 3840×2160. Without it: plain `background` colour |
 | `background_4x3.png` | Title screen on 4:3 screens (iPad) | Optional |
-| `background_screens.png` | Look, template, print and share screens | Shown whole, never cropped; see-through areas show the `background` colour. Without it: plain |
+| `background_screens.png` | Camera, look, template, print and share screens | Shown whole, never cropped; see-through areas show the `background` colour. Without it: plain |
 | `background_screens_4x3.png` | The same on 4:3 screens | Optional |
 | `instructions.png` | "How it works", centred above START | Any size, about 2× its on-screen size (e.g. 1800 wide) |
 

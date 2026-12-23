@@ -8,6 +8,7 @@ import '../services/countdown_controller.dart';
 import '../services/gesture_service.dart';
 import '../services/sound_service.dart';
 import '../theme/app_palette.dart';
+import '../theme/theme_art.dart';
 import '../widgets/badge_label.dart';
 import '../widgets/design_canvas.dart';
 import '../widgets/flash_overlay.dart';
@@ -277,6 +278,7 @@ class _CameraScreenState extends State<CameraScreen> {
     final status = _camera.status.value;
     return Scaffold(
       body: DesignCanvas(
+        background: ThemeArt.of(context).screensBackground,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(30, 30, 30, 20),
           child: Column(

@@ -211,56 +211,59 @@ class _FilterScreenState extends State<FilterScreen> {
 
   /// The look tiles in two columns. 8 looks fit; more scroll up and down, and
   /// touching them shows a scroll bar that fades a moment later.
-  Widget _lookPanel() => SizedBox(
-    width: _LookTile.width * 2 + _lookGap + _barRoom,
-    child: ScrollConfiguration(
-      // Dragging with a mouse too, not only touch.
-      behavior: const MaterialScrollBehavior().copyWith(
-        dragDevices: PointerDeviceKind.values.toSet(),
-        scrollbars: false,
-      ),
-      child: Listener(
-        onPointerDown: (_) => _showBar(),
-        onPointerUp: (_) => _hideBarSoon(),
-        onPointerCancel: (_) => _hideBarSoon(),
-        child: RawScrollbar(
-          controller: _looks,
-          thumbVisibility: _barVisible,
-          thumbColor: AppPalette.of(context).gold.withValues(alpha: 0.5),
-          thickness: 8,
-          radius: const Radius.circular(4),
-          scrollbarOrientation: ScrollbarOrientation.left,
-          child: Center(
-            child: SingleChildScrollView(
-              key: const Key('look-panel'),
-              controller: _looks,
-              padding: const EdgeInsets.only(left: _barRoom),
-              child: Wrap(
-                spacing: _lookGap,
-                runSpacing: _lookGap,
-                children: [
-                  for (final f in _filters)
-                    KeyedSubtree(
-                      key: f == widget.initial ? _initialTile : null,
-                      child: _LookTile(
-                        key: ValueKey('look-${f.id}'),
-                        filter: f,
-                        selected: f == _filter,
-                        onTap: () => _choose(f),
-                        child: widget.photoPaths.isEmpty
-                            ? const SizedBox.shrink()
-                            : PhotoLook(
-                                filter: f,
-                                child: Image(
-                                  image: _image(widget.photoPaths.first),
-                                  fit: BoxFit.cover,
-                                  filterQuality: FilterQuality.medium,
-                                  gaplessPlayback: true,
+  // A Builder so the width is read inside the canvas (DesignCanvas.tallness).
+  Widget _lookPanel() => Builder(
+    builder: (context) => SizedBox(
+      width: _LookTile.widthIn(context) * 2 + _lookGap + _barRoom,
+      child: ScrollConfiguration(
+        // Dragging with a mouse too, not only touch.
+        behavior: const MaterialScrollBehavior().copyWith(
+          dragDevices: PointerDeviceKind.values.toSet(),
+          scrollbars: false,
+        ),
+        child: Listener(
+          onPointerDown: (_) => _showBar(),
+          onPointerUp: (_) => _hideBarSoon(),
+          onPointerCancel: (_) => _hideBarSoon(),
+          child: RawScrollbar(
+            controller: _looks,
+            thumbVisibility: _barVisible,
+            thumbColor: AppPalette.of(context).gold.withValues(alpha: 0.5),
+            thickness: 8,
+            radius: const Radius.circular(4),
+            scrollbarOrientation: ScrollbarOrientation.left,
+            child: Center(
+              child: SingleChildScrollView(
+                key: const Key('look-panel'),
+                controller: _looks,
+                padding: const EdgeInsets.only(left: _barRoom),
+                child: Wrap(
+                  spacing: _lookGap,
+                  runSpacing: _lookGap,
+                  children: [
+                    for (final f in _filters)
+                      KeyedSubtree(
+                        key: f == widget.initial ? _initialTile : null,
+                        child: _LookTile(
+                          key: ValueKey('look-${f.id}'),
+                          filter: f,
+                          selected: f == _filter,
+                          onTap: () => _choose(f),
+                          child: widget.photoPaths.isEmpty
+                              ? const SizedBox.shrink()
+                              : PhotoLook(
+                                  filter: f,
+                                  child: Image(
+                                    image: _image(widget.photoPaths.first),
+                                    fit: BoxFit.cover,
+                                    filterQuality: FilterQuality.medium,
+                                    gaplessPlayback: true,
+                                  ),
                                 ),
-                              ),
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -281,7 +284,12 @@ class _LookTile extends StatelessWidget {
     required this.child,
   });
 
+  /// Tile size on a 16:9 canvas; taller screens scale it up
+  /// ([DesignCanvas.tallness]). The label keeps its size.
   static const double width = 180, height = 135;
+
+  static double widthIn(BuildContext context) =>
+      width * DesignCanvas.tallness(context);
 
   final PhotoFilter filter;
   final bool selected;
@@ -291,6 +299,8 @@ class _LookTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
+    final scale = DesignCanvas.tallness(context);
+    final width = _LookTile.width * scale, height = _LookTile.height * scale;
     return Semantics(
       button: true,
       selected: selected,

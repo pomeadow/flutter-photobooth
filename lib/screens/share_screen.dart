@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -125,24 +126,40 @@ class _ShareScreenState extends State<ShareScreen> {
     );
   }
 
+  /// GIF and QR sizes on a 16:9 canvas, and the gap between them.
+  static const _gifSize = Size(1000, 562), _qrBox = 500.0, _qrCode = 460.0;
+  static const _gap = 80.0;
+
+  /// How much the GIF and QR grow on taller screens: with the canvas height
+  /// ([DesignCanvas.tallness]), but never wider than the canvas allows.
+  double _scale(BuildContext context) => math.min(
+    DesignCanvas.tallness(context),
+    (DesignCanvas.width - 2 * 60) / (_gifSize.width + _gap + _qrBox),
+  );
+
   Widget _panel() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (widget.gif case final gif?) _gifPanel(gif),
-        if (widget.gif != null && widget.driveFolder != null)
-          const SizedBox(width: 80),
-        if (widget.driveFolder case final folder?) _qrPanel(folder),
-      ],
+    return Builder(
+      builder: (context) {
+        final k = _scale(context);
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (widget.gif case final gif?) _gifPanel(gif, k),
+            if (widget.gif != null && widget.driveFolder != null)
+              const SizedBox(width: _gap),
+            if (widget.driveFolder case final folder?) _qrPanel(folder, k),
+          ],
+        );
+      },
     );
   }
 
   /// "Your GIF": the looping animation (Flutter plays animated GIFs
   /// natively).
-  Widget _gifPanel(Future<Uint8List?> gif) => _LoadingPanel(
+  Widget _gifPanel(Future<Uint8List?> gif, double k) => _LoadingPanel(
     future: gif,
     title: 'Your GIF',
-    size: const Size(1000, 562),
+    size: _gifSize * k,
     fill: AppColors.disabledFill,
     // Fills the box (contain), whatever the GIF's own size.
     builder: (bytes) => SizedBox.expand(
@@ -157,15 +174,15 @@ class _ShareScreenState extends State<ShareScreen> {
   );
 
   /// "Scan for your photos": a QR code linking to the Drive folder.
-  Widget _qrPanel(Future<DriveFolder?> folder) => _LoadingPanel(
+  Widget _qrPanel(Future<DriveFolder?> folder, double k) => _LoadingPanel(
     future: folder,
     title: 'Scan for your photos',
-    size: const Size(500, 500),
+    size: Size.square(_qrBox * k),
     fill: Colors.white,
     builder: (ready) => QrImageView(
       key: const ValueKey('drive-qr'),
       data: ready.url.toString(),
-      size: 460,
+      size: _qrCode * k,
       backgroundColor: Colors.white,
     ),
   );

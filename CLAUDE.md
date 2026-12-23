@@ -236,8 +236,19 @@ Every step ends with this checklist:
   has no working dir.
 
 ### Layout
-- Every screen renders on a fixed **1920×1080 design canvas** scaled with `FittedBox`
+- Every screen renders on a **design canvas 1920 wide** scaled with `FittedBox`
   (`lib/widgets/design_canvas.dart`). Python pixel sizes are used as-is in canvas pixels.
+- **Taller screens get a taller canvas (user's decision, 2026-12-22):** the height follows the
+  screen's shape, 1080–1440 (`DesignCanvas.heightFor`): 16:9 and wider 1080, a 16:10 MacBook
+  1200, a 2388×1668 iPad ~1341, 4:3 1440 (taller, e.g. portrait, stops at 1440). The scale is
+  the same as before, so text and buttons keep their size; the parts in `Expanded` (camera
+  preview, title instructions, template/print previews) take the extra height.
+  `DesignCanvas.tallness(context)` (canvas height ÷ 1080, 1 outside a canvas) grows the **look
+  tiles**, the **template circles** (70 px on 16:9, up to 120 by the iPad's shape; they wrap to a second line, user's
+  choice over scrolling) and the **share GIF + QR** (capped to fit the width); the Look photo grid keeps its
+  size (user's choice). Popups keep their own 1920×1080 box.
+- **The camera screen shows the pack's `background_screens.png` too (user's request,
+  2026-12-22);** before, only the Look, template, print and share screens did.
 
 ### Assets (step 0)
 - `resources/` from the Python repo was copied to `assets/` and renamed to snake_case:
