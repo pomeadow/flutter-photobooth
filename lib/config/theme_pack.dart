@@ -13,6 +13,7 @@ import '../theme/app_palette.dart';
 import '../theme/theme_art.dart';
 import '../widgets/design_canvas.dart';
 import '../widgets/icon_motion.dart';
+import 'find_file.dart';
 import 'slot_finder.dart';
 import 'templates.dart';
 
@@ -138,7 +139,7 @@ class ThemeLibrary {
           ThemeArt.builtIn.instructions,
     );
 
-    final framesDir = Directory(p.join(dir.path, 'frames'));
+    final framesDir = _framesDir(dir);
     final found = await TemplateCatalog.loadFrom(
       DirectoryFrameFiles(framesDir),
       requireJson: true,
@@ -187,7 +188,7 @@ class ThemeLibrary {
   /// can be offered and the pack's on/off and default settings.
   Future<List<PackFrame>> frames(String id) async {
     final dir = _packDir(id);
-    final framesDir = Directory(p.join(dir.path, 'frames'));
+    final framesDir = _framesDir(dir);
     final options = (await _readJson(dir, []))?.frames ?? FrameOptions.none;
     final problems = <String, String>{};
     final catalog = await TemplateCatalog.loadFrom(
@@ -224,7 +225,8 @@ class ThemeLibrary {
           path: path,
           template: byPath[path],
           problem: problems[path],
-          hasJson: File(_jsonPathFor(path)).existsSync(),
+          hasJson:
+              findFile(framesDir, [p.basename(_jsonPathFor(path))]) != null,
           on: !options.hidden.contains(TemplateCatalog.screenName(path)),
           isDefault: options.defaultFrame == TemplateCatalog.screenName(path),
           printOf: TemplateCatalog.isPrintVersion(path)
@@ -242,7 +244,10 @@ class ThemeLibrary {
   /// in it. Throws [StateError] if `theme.json` exists but isn't valid
   /// (rather than overwriting the admin's colours).
   Future<void> saveFrameOptions(String id, FrameOptions options) async {
-    final file = File(p.join(_packDir(id).path, 'theme.json'));
+    final dir = _packDir(id);
+    final file = File(
+      findFile(dir, ['theme.json']) ?? p.join(dir.path, 'theme.json'),
+    );
     var data = <String, Object?>{};
     if (await file.exists()) {
       try {
@@ -353,6 +358,9 @@ class ThemeLibrary {
     return Directory(p.join(root.path, id));
   }
 
+  static Directory _framesDir(Directory pack) =>
+      findFolder(pack, 'frames') ?? Directory(p.join(pack.path, 'frames'));
+
   static String _jsonPathFor(String imagePath) =>
       '${p.withoutExtension(imagePath)}.json';
 
@@ -367,7 +375,8 @@ class ThemeLibrary {
   static const _soundExtensions = ['.wav', '.mp3', '.m4a'];
   static const _fontExtensions = ['.ttf', '.otf'];
 
-  /// `<dir>/<folder>/<name>.<ext>` for the first extension that exists.
+  /// `<dir>/<folder>/<name>.<ext>` for the first extension that exists, in
+  /// any capitals (`.PNG`).
   static String? _firstFile(
     Directory dir,
     String? folder,
@@ -375,11 +384,8 @@ class ThemeLibrary {
     List<String> extensions,
   ) {
     for (final ext in extensions) {
-      final file = '$name$ext';
-      final path = folder == null
-          ? p.join(dir.path, file)
-          : p.join(dir.path, folder, file);
-      if (File(path).existsSync()) return path;
+      final path = findFile(dir, [?folder, '$name$ext']);
+      if (path != null) return path;
     }
     return null;
   }
@@ -389,10 +395,10 @@ class ThemeLibrary {
     Directory dir,
     List<String> warnings,
   ) async {
-    final file = File(p.join(dir.path, 'theme.json'));
-    if (!await file.exists()) return null;
+    final path = findFile(dir, ['theme.json']);
+    if (path == null) return null;
     try {
-      final data = jsonDecode(await file.readAsString());
+      final data = jsonDecode(await File(path).readAsString());
       if (data is! Map<String, Object?>) {
         throw const FormatException('must be a JSON object');
       }
@@ -501,8 +507,8 @@ class ThemeLibrary {
     ImageProvider? builtIn,
     List<String> warnings,
   ) async {
-    final path = p.join(dir.path, 'buttons', '$name.png');
-    if (!await File(path).exists()) return builtIn;
+    final path = _firstFile(dir, 'buttons', name, const ['.png']);
+    if (path == null) return builtIn;
     final size = await imageSize(path);
     final need = ThemeArt.sizes[name]!;
     if (size == null) {

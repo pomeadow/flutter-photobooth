@@ -150,6 +150,32 @@ class NetworkPrinterService implements PrinterService {
   /// Whole request, including upload (sheets are ~1–4 MB).
   final Duration timeout;
 
+  /// For the admin Test button: whether anything answers HTTP at [server]
+  /// (the print server has no health call). Null = reachable, else what
+  /// went wrong. Never throws.
+  static Future<String?> checkReachable(
+    Uri server, {
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      await () async {
+        final request = await client.getUrl(server);
+        final response = await request.close();
+        await response.drain<void>();
+      }().timeout(timeout);
+      return null;
+    } on TimeoutException {
+      return 'No answer from $server';
+    } on SocketException catch (e) {
+      return 'Not reachable at $server (${e.message})';
+    } on HttpException catch (e) {
+      return 'Error from $server: ${e.message}';
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Uri get printUri => server.replace(
     path: '${server.path.replaceAll(RegExp(r'/+$'), '')}/print',
   );

@@ -46,10 +46,12 @@ Passed as `--dart-define=NAME=value`; a full restart applies them.
 | Setting | Default | Effect |
 |---|---|---|
 | `KIOSK` | `true` in release, `false` in debug | Full screen, screen never sleeps, landscape on iPad |
-| `PRINTER` | `mock` | `network` sends sheets to `PRINT_SERVER` (see [Printing](#printing)) |
-| `PRINT_SERVER` | `http://localhost:8765` | Print server host + port |
-| `DRIVE_SERVER` | empty = off | Drive upload server for the QR code |
-| `DRIVE_API_KEY` | none | Sent as `X-Api-Key`; missing = the server answers 401 |
+| `PRINTER` | `mock` | Starting value of the admin's printer choice; `network` sends sheets to `PRINT_SERVER` (see [Printing](#printing)) |
+| `PRINT_SERVER` | `http://localhost:8765` | Starting print server address |
+| `CAPTURE` | `off` | Starting value of **Take photos with the camera server** (see [Camera server](#camera-server)) |
+| `CAPTURE_SERVER` | `http://photobooth-mac.local:8767` | Starting camera server address |
+| `DRIVE_SERVER` | empty = off | Starting Drive upload server for the QR code |
+| `DRIVE_API_KEY` | none | Starting API key, sent as `X-Api-Key`; missing = the server answers 401 |
 | `GIF` | `on` | `off`: no GIF made, saved, shown or uploaded |
 | `CAMERA_NAME` | none | Use the first camera whose name contains this |
 | `THEME` | none | Theme folder to use, over the saved one |
@@ -58,7 +60,8 @@ Passed as `--dart-define=NAME=value`; a full restart applies them.
 | `AUTO_COUNTDOWN` | `on` | Starting value of **Auto countdown**; `off`: each photo starts with a palm or **Capture** |
 | `FILTERS` | `on` | Starting value of **Colour looks** |
 
-The three switch settings only apply until the admin changes the switch on that device.
+The switch, printer, camera server and Drive settings only apply until the admin changes them on
+that device.
 
 Example: `tool/flutter.sh run -d macos --dart-define=AUTO_COUNTDOWN=off`
 
@@ -203,6 +206,31 @@ Verified on iPadOS 26, built with Xcode 16.x.
 | Windows | Not built yet. Every camera Windows sees should be listed. One app holds the camera at a time (close Teams, Zoom, Camera) |
 | Android | Not a target; USB webcams only on devices with external-camera support |
 
+### Camera server
+
+Photos can come from a real camera tethered over USB to a Mac running
+py-capture-server (`~/PROJECTS/py-capture-server`, setup in its README), while the
+preview and hand gestures stay on the device's own camera (e.g. an HDMI capture dongle):
+
+```
+camera ──HDMI──▶ dongle ──▶ iPad (preview, gestures)
+   └────USB────▶ Mac: POST /capture → JPEG (2000 px, or MAX_SIZE)
+```
+
+- **On:** Admin → **Connections** → **Take photos with the camera server**, with the address
+  (`http://<mac-local-hostname>.local:8767`); **Test** shows the camera's name.
+- At 0 the flash and shutter play at once, "Saving your photo…" shows until the JPEG arrives
+  (~2 s), then the next countdown starts.
+- **Fallback:** the preview frame from the same moment is saved when the server fails or takes
+  over 6 s; the log says `Remote capture failed: …`.
+- The Mac and the device must be on the same Wi-Fi.
+- **Connection order:** camera on → USB → start the server (`Camera connected: …`) → HDMI → open
+  the app.
+- The preview goes black for a moment at each shot: that's the camera taking the photo.
+- **Checking the source:** each photo from the camera server logs `Captured …` on the server.
+  The session's photos have the server's size (e.g. 3000×2000), not the preview's.
+- Camera not answering: see Troubleshooting in the py-capture-server README.
+
 ---
 
 ## Printing
@@ -221,7 +249,9 @@ POST <PRINT_SERVER>/print            (multipart/form-data)
 
 Same as `curl -X POST http://<print-pc>/print -F "file=@sheet.png" -F "copies=2" -F "name=Mary Tan"`.
 
-- **On:** `--dart-define=PRINTER=network --dart-define=PRINT_SERVER=http://<print-pc>:8765`.
+- **On:** Admin → **Connections** → **Print server** with its address (**Test** checks it
+  answers), or `--dart-define=PRINTER=network --dart-define=PRINT_SERVER=http://<print-pc>:8765`
+  as the starting value.
 - **Mock** (default): prints nothing; logs each job and saves the received sheet as
   `mock_print_<time>.png` in the session folder.
 - **Name:** A–Z, space, hyphen, title case ("Mary-Jane Tan"). Print stays disabled until one is
@@ -275,6 +305,13 @@ from 0.5 s), then type the PIN. The mouse pointer shows while it's open, also in
   - **Hand gestures:** palm control. The first switch-on loads the hand model. Greyed out on
     Windows.
   - **Auto countdown:** off = each photo starts with a palm or **Capture**.
+- **Connections** (from the next guest; saved in `photobooth_settings.json`):
+  - **Camera server:** on/off and address, **Test** (see [Camera server](#camera-server)).
+  - **Printer:** Mock or Print server, the address, **Test**.
+  - **Drive upload:** on/off, the server address, the API key (hidden; the eye shows it),
+    **Test** (checks the server and the key; uploads nothing). The key is stored as plain text
+    in `photobooth_settings.json`, which the iPad's Files app shows: use Guided Access during
+    the event.
 - **Admin PIN:** 6 digits, changed here (typed twice). A red note shows while the built-in PIN is
   in use. Stored hashed in `photobooth_settings.json`; deleting that file restores the built-in
   PIN and theme. 5 wrong PINs lock the pad for 60 s.

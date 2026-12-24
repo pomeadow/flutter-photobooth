@@ -19,6 +19,7 @@ import 'screens/share_screen.dart';
 import 'screens/title_screen.dart';
 import 'services/settings_service.dart';
 import 'services/camera/camera_service.dart';
+import 'services/camera/capture_server.dart';
 import 'services/camera/ios_camera_service.dart';
 import 'services/camera/macos_camera_service.dart';
 import 'services/camera/plugin_camera_service.dart';
@@ -160,23 +161,25 @@ Future<GestureService?> createGestureService(
   }
 }
 
-/// Upload to Drive + QR code on the share screen. Off unless set:
+/// Upload to Drive + QR code on the share screen. Defaults of the admin's
+/// Connections card (off unless a server is set):
 /// `--dart-define=DRIVE_SERVER=http://host:8766`
 /// `--dart-define=DRIVE_API_KEY=...` (if the server sets API_KEY)
 const String driveServer = String.fromEnvironment('DRIVE_SERVER');
 const String driveApiKey = String.fromEnvironment('DRIVE_API_KEY');
 
-/// Null = feature off: nothing is uploaded and no QR is shown.
-DriveUploadService? createDriveUploader() => driveServer.isEmpty
-    ? null
-    : NetworkDriveUploadService(
-        server: Uri.parse(driveServer),
-        apiKey: driveApiKey.isEmpty ? null : driveApiKey,
-      );
+/// The Drive uploader for [server] (sent [apiKey] as `X-Api-Key` unless
+/// empty).
+DriveUploadService createDriveUploader(String server, String apiKey) =>
+    NetworkDriveUploadService(
+      server: Uri.parse(server),
+      apiKey: apiKey.isEmpty ? null : apiKey,
+    );
 
 /// Which printer. Printing itself lives in the user's separate printer code
 /// (python_parallel_print behind a small print server); this app only sends
-/// it the sheet. Choose at build time:
+/// it the sheet. These build settings are the defaults of the admin's
+/// Connections card, which decides once set:
 /// - `--dart-define=PRINTER=mock` (default): log only, and save each sheet it
 ///   receives as `mock_print_<time>.png` in the folder from [mockFolder]
 ///   (the current session's).
@@ -191,10 +194,29 @@ const String printServer = String.fromEnvironment(
   defaultValue: 'http://localhost:8765',
 );
 
-PrinterService createPrinter({Directory? Function()? mockFolder}) =>
-    printerChoice == 'network'
-    ? NetworkPrinterService(server: Uri.parse(printServer))
+PrinterMode get printerModeChoice =>
+    printerChoice == 'network' ? PrinterMode.network : PrinterMode.mock;
+
+PrinterService createPrinter(
+  PrinterMode mode,
+  String server, {
+  Directory? Function()? mockFolder,
+}) => mode == PrinterMode.network
+    ? NetworkPrinterService(server: Uri.parse(server))
     : MockPrinterService(saveInto: mockFolder);
+
+/// Photos from the camera server (py-capture-server: the real camera,
+/// tethered to a Mac), with the preview frame as fallback. Defaults of the
+/// admin's Connections card:
+/// `--dart-define=CAPTURE=on --dart-define=CAPTURE_SERVER=http://host:8767`.
+const String captureChoice = String.fromEnvironment(
+  'CAPTURE',
+  defaultValue: 'off',
+);
+const String captureServer = String.fromEnvironment(
+  'CAPTURE_SERVER',
+  defaultValue: 'http://photobooth-mac.local:8767',
+);
 
 enum _Screen { title, camera, look, selection, print, share, admin }
 
@@ -225,6 +247,8 @@ class PhotoboothApp extends StatefulWidget {
     this.theme,
     this.kiosk,
     this.openFolder,
+    this.makePrinter,
+    this.makeDrive,
   });
 
   final CameraService camera;
@@ -259,12 +283,21 @@ class PhotoboothApp extends StatefulWidget {
   /// only logs (default). See [createPrinter].
   final PrinterService printer;
 
+  /// With [settings]: makes the printer the admin's Connections card chose
+  /// (see [createPrinter]); [printer] is then unused. Null = always
+  /// [printer].
+  final PrinterService Function(PrinterMode mode, String server)? makePrinter;
+
   /// Makes the guest's GIF from all 4 photos after the camera screen.
   /// Null = feature off (`--dart-define=GIF=off`).
   final GifService? gifs;
 
   // Null = feature off: nothing is uploaded and no QR is shown.
   final DriveUploadService? drive;
+
+  /// With [settings]: makes the Drive uploader the admin's Connections card
+  /// set up (see [createDriveUploader]); [drive] is then unused.
+  final DriveUploadService Function(String server, String apiKey)? makeDrive;
 
   /// Open-palm detection on the camera screen, if already loaded. Null = not
   /// loaded (off at start-up, or unsupported).
@@ -330,6 +363,49 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
   /// leaving the screen stops it.
   PalmWatch? _palms;
 
+  /// The camera server for this guest's photos (null = the camera's own),
+  /// from the admin's Connections card when START is pressed.
+  CaptureServer? _captureServer;
+
+  /// The printer from the admin's Connections card, kept while its mode and
+  /// address stay the same.
+  ({PrinterMode mode, String server, PrinterService printer})? _madePrinter;
+
+  /// The Drive uploader from the Connections card, kept while unchanged.
+  ({String server, String key, DriveUploadService drive})? _madeDrive;
+
+  /// Null = Drive off: nothing is uploaded and no QR is shown.
+  DriveUploadService? get _drive {
+    final settings = widget.settings;
+    final make = widget.makeDrive;
+    if (settings == null || make == null) return widget.drive;
+    if (!settings.driveOn) return null;
+    final server = settings.driveServer;
+    final key = settings.driveApiKey;
+    final made = _madeDrive;
+    if (made != null && made.server == server && made.key == key) {
+      return made.drive;
+    }
+    final drive = make(server, key);
+    _madeDrive = (server: server, key: key, drive: drive);
+    return drive;
+  }
+
+  PrinterService get _printer {
+    final settings = widget.settings;
+    final make = widget.makePrinter;
+    if (settings == null || make == null) return widget.printer;
+    final mode = settings.printerMode;
+    final server = settings.printServer;
+    final made = _madePrinter;
+    if (made != null && made.mode == mode && made.server == server) {
+      return made.printer;
+    }
+    final printer = make(mode, server);
+    _madePrinter = (mode: mode, server: server, printer: printer);
+    return printer;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -354,6 +430,10 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
           final camera = widget.camera;
           _palms = camera.supportsFrames && _gesturesOn
               ? _gestures?.palms(camera.frames())
+              : null;
+          final settings = widget.settings;
+          _captureServer = settings != null && settings.captureOn
+              ? CaptureServer(server: Uri.parse(settings.captureServer))
               : null;
           _screen = _Screen.camera;
         });
@@ -445,7 +525,7 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
               photos: photos,
               session: session,
               sessions: widget.session,
-              drive: widget.drive,
+              drive: _drive,
             );
       _driveFolder = _shareFolder(session);
       _palms = null;
@@ -493,7 +573,7 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
 
   /// Folder link for the QR (null = off or failed; never throws).
   Future<DriveFolder?>? _shareFolder(Session? session) {
-    final drive = widget.drive;
+    final drive = _drive;
     if (drive == null || session == null) return null;
     final name = p.basename(session.folder.path); // session_YYYYmmdd_HHMMSS
     return drive
@@ -537,7 +617,7 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
         prints: prints,
         composer: widget.composer,
         session: widget.session,
-        printer: widget.printer,
+        printer: _printer,
         name: name,
         onSaved: (file, png) => _uploadSheet(file, png, session),
       );
@@ -549,7 +629,7 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
   /// Uploads a saved sheet in the background, whatever the printer does.
   /// Failures are only logged.
   void _uploadSheet(File file, Uint8List png, Session? session) {
-    final drive = widget.drive;
+    final drive = _drive;
     if (drive == null || session == null) return;
     unawaited(
       drive
@@ -639,6 +719,10 @@ class _PhotoboothAppState extends State<PhotoboothApp> {
           onDone: _afterCamera,
           palms: _palms,
           autoStart: widget.settings?.autoCountdown ?? widget.autoCountdown,
+          takePhoto: _captureServer == null
+              ? null
+              : () => captureWithFallback(_captureServer!, widget.camera),
+          flashFirst: _captureServer != null,
         ),
         _Screen.look => FilterScreen(
           photoPaths: _photos,

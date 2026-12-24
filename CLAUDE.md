@@ -208,7 +208,7 @@ screen forward.
 Every step ends with this checklist:
 1. `dart format lib test test_preview`
 2. `flutter analyze`
-3. `tool/flutter.sh test test --timeout 60s`. The whole suite has been green since step 19 (160 tests at step 22e, 172 at step 22g, 180 at 23b, 194 at 23c, 211 at 23e, 223 after the first real-run fixes, 248 at step 24, 266 at step 25, 263 after installing the new frames, 262 with prints = sheets, 270 at step 26a, 290 at 26b, 301 at 26c, 329 at 26d, 336 at 26e, 339 after the corner fix, 340 after the name-dialog fix, 341 after the image-cache fix, 351 with the pack font, 360 at step 27a, 365 at 27b, 371 at 27c, 375 at 27d, 384 with the guest name, 391 with film grain, 431 with print versions and the .m4a sounds, 454 on 2026-12-19, 492 on 2026-12-21).
+3. `tool/flutter.sh test test --timeout 60s`. The whole suite has been green since step 19 (160 tests at step 22e, 172 at step 22g, 180 at 23b, 194 at 23c, 211 at 23e, 223 after the first real-run fixes, 248 at step 24, 266 at step 25, 263 after installing the new frames, 262 with prints = sheets, 270 at step 26a, 290 at 26b, 301 at 26c, 329 at 26d, 336 at 26e, 339 after the corner fix, 340 after the name-dialog fix, 341 after the image-cache fix, 351 with the pack font, 360 at step 27a, 365 at 27b, 371 at 27c, 375 at 27d, 384 with the guest name, 391 with film grain, 431 with print versions and the .m4a sounds, 454 on 2026-12-19, 492 on 2026-12-21, 509 on 2026-12-22).
 4. **No preview renders or mock-ups any more (user's request, step 19).** Check visible work by
    running the app with `flutter run -d macos`, which always uses the real camera. The existing
    `test_preview/` renders are kept but no longer extended.
@@ -2218,6 +2218,72 @@ to do:
 - **Verify on real hardware:** the Mac camera (first `flutter run`), the Windows camera and
   SELPHY, and the iPad.
 
+### Remote capture + admin Connections (2026-12-22, user's decision)
+- **Setup:** the Sony a6400 goes over USB to a Mac running **`~/PROJECTS/py-capture-server`**
+  (separate project, Poetry + python-gphoto2; `POST /capture` → JPEG, default 2000 px long side;
+  `GET /health`; port 8767). The iPad keeps its preview and gestures from its own camera input
+  (the HDMI dongle) and gets each photo from the Mac over Wi-Fi (`http://<mac>.local:8767`).
+  Measured by the user: ~1.8 s per photo with the lens in MF (AF-S ~0.3 s slower), fine after
+  10 min idle, a replugged camera answers 503 once and then reconnects (3.6 s).
+- **`lib/services/camera/capture_server.dart`:** `CaptureServer(server, connectTimeout 3 s,
+  timeout 6 s)` (`HttpClient`, like `NetworkPrinterService`): `capture()` (non-2xx, non-JPEG,
+  unreachable, timeout → `CameraException` with the reason), `health()` (never throws;
+  `reached`/`ok`/`camera`/`error`). **`captureWithFallback(server, camera)` starts the server
+  capture and the local camera's capture at the same time**; the local photo is used only when
+  the server fails, so the fallback is from the same moment. The local photo has a 3 s limit
+  (`localWait`); if it fails or times out, a new one is taken, so the screen can't hang on
+  "Saving…" (added after the user saw a 503 save nothing on the iPad; cause not found yet). Both
+  fail → `CameraException` (the screen's retry).
+- **`CameraScreen(takePhoto:, flashFirst:)`:** with `flashFirst` the flash, timer stop and
+  shutter happen at the request (the shutter fires then in MF) and `CameraScreen.savingNotice`
+  ("Saving your photo…") shows until the photo arrives. Capture/palms stay blocked while
+  `_capturing`, so guests can't get ahead of the server.
+- **Settings:** `"capture": {"on", "server"}` (`captureOn`, `captureServer`, `setCapture`) and
+  `"printer": {"mode": "mock"|"network", "server"}` (`PrinterMode`, `printerMode`,
+  `printServer`, `setPrinter`); addresses must be `http(s)://host…` (`isValidAddress`; bad saved
+  values → defaults). Defaults: `CAPTURE` (off), `CAPTURE_SERVER`
+  (`http://photobooth-mac.local:8767`), `PRINTER`, `PRINT_SERVER`.
+- **Shell:** `createPrinter(mode, server, mockFolder:)`; `PhotoboothApp(makePrinter:)` builds the
+  printer from settings at each Print (kept while unchanged; without settings, `printer`).
+  START reads `captureOn` for that guest.
+- **Admin "Connections" card** (`lib/screens/admin_connections.dart`, `ConnectionSettings`):
+  camera server switch + address + Save/Test; printer Mock/Print server + address + Save/Test
+  (`NetworkPrinterService.checkReachable`: any HTTP answer = reachable); **Drive upload** switch
+  + address + API key (obscured, eye toggle) + Save/Test (user's request, same day).
+  `NetworkDriveUploadService.check()` posts `/upload` with no name: py-drive-uploader checks the
+  key first, so 400 = key accepted, 401 = refused, and nothing is uploaded. Settings
+  `"drive": {"on", "server", "apiKey"}` (`driveOn` is never true without a valid server;
+  defaults `DRIVE_SERVER` / `DRIVE_API_KEY`, on when a server is built in). The key is plain
+  text in `photobooth_settings.json` (visible in the iPad's Files app; user told). Shell:
+  `createDriveUploader(server, apiKey)`, `PhotoboothApp(makeDrive:)`, `_drive` read when the
+  camera finishes and at Print. Camera choice stays a build setting.
+- Tests: `capture_server_test.dart`, `drive_check_test.dart`, `admin_connections_test.dart`,
+  `settings_service_test.dart` "connections" + "drive", `camera_screen_test.dart` flashFirst. Full
+  suite green (509).
+- **HDMI + USB together works (user, 2026-12-23, on the Mac):** a6400 on HDMI (Elgato Cam Link
+  4K) and USB PC Remote at once. A session's 4 photos came from USB: 3000×2000 in the session
+  folder (the server's `.env` has `MAX_SIZE=3000`), 6000×4000 originals.
+  - The HDMI picture goes black for a moment at each shot (the camera's own blackout).
+  - Before that, USB control hung once (`[-10] Timeout`, `[-1]`) while the Mac still listed the
+    camera; it worked after a camera reset (battery out) and connecting USB, server, then
+    HDMI. Cause not known.
+  - **Server time limit (2026-12-24):** camera work runs on a background thread; a request gets
+    a 503 after `CAPTURE_TIMEOUT` (4.5 s; the app gives up at 6 s), and at once while an earlier
+    one is stuck. No shutter for a request already given up on. Checked with a fake camera
+    only; the a6400 check is pending.
+- **Open:** the same setup with the Cam Link on the iPad (not confirmed). Photos are 3:2 unless
+  the camera is set to 16:9; the preview is 16:9.
+
+### Theme file names: capitals don't matter (2026-12-24, user's request)
+- The iPad's file system is case-sensitive: the user's `background_screens_4x3.PNG` was ignored
+  without a warning and the 16:9 picture was shown.
+- `lib/config/find_file.dart` (pure Dart): `findFile` / `findFolder` match any capitals; an exact
+  name wins. Used for everything in a theme folder (pictures, buttons, sounds, font,
+  `theme.json`, `frames/`) and the admin thumbnail. Frames pair with their `.json` and print
+  version the same way.
+- `BundleFrameFiles.list` skips hidden files: a bundled `.DS_Store` made "New theme from
+  built-in" fail.
+
 ### Test cleanup (2026-12-22, user's request)
 - Removed ~32 low-value tests: `DecorativeButton` (widget removed too), the test-only
   `FakeCameraService` group, camera-choice rules repeated per camera service (kept in
@@ -2232,5 +2298,5 @@ to do:
 
 - The photos being printed are slightly outside of the boundaries: **frames get a `Name.print.png` version with the margins drawn in (2026-12-17)**; real printers tested by the user (2026-12-22)
 - Adding hand gestures to capture (step 23: tested on macOS and the iPad, 2026-12-22, camera included; Windows pending)
-- Improving sharpness of the photo: **caused by the video capture card in the current setup (user, 2026-12-19)**, not the app; photos come from the camera as-is. Revisit with a different capture path, not in code
+- Improving sharpness of the photo: **caused by the video capture card in the current setup (user, 2026-12-19)**, not the app. **Remote capture (2026-12-22)** takes the photo with the tethered camera instead: **working on the Mac (user, 2026-12-23)**; see "Remote capture"
 - Smoothen the animations/ sounds

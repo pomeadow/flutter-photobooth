@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../config/find_file.dart';
 import '../config/slot_finder.dart';
 import '../config/templates.dart';
 import '../config/theme_pack.dart';
@@ -11,6 +12,7 @@ import '../services/settings_service.dart';
 import '../theme/app_palette.dart';
 import '../theme/theme_art.dart';
 import '../widgets/pin_pad.dart';
+import 'admin_connections.dart';
 
 /// Asks for the admin PIN (step 26). True once the right PIN was typed;
 /// false if cancelled. Wrong PINs and the lockout show on the pad.
@@ -342,6 +344,12 @@ class _AdminScreenState extends State<_AdminBody> {
                 _themeSection(palette),
                 if (_theme.id != null) _framesSection(palette),
                 _guestSection(),
+                _section('Connections', [
+                  ConnectionSettings(
+                    settings: widget.screen.settings,
+                    run: _run,
+                  ),
+                ]),
                 _pinSection(),
               ],
             ),
@@ -437,8 +445,8 @@ class _AdminScreenState extends State<_AdminBody> {
 
   ImageProvider? _backgroundOf(Directory dir) {
     for (final ext in const ['.png', '.jpg', '.jpeg']) {
-      final path = p.join(dir.path, 'background$ext');
-      if (File(path).existsSync()) {
+      final path = findFile(dir, ['background$ext']);
+      if (path != null) {
         return ResizeImage(widget.screen.imageFor(path), width: 240);
       }
     }

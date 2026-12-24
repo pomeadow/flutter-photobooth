@@ -7,6 +7,9 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+/// Where Print sends the sheet.
+enum PrinterMode { mock, network }
+
 /// Settings the admin changes on the device (step 26), saved in
 /// `<app documents>/photobooth_settings.json` so they survive restarts and
 /// app updates:
@@ -15,6 +18,9 @@ import 'package:path_provider/path_provider.dart';
 /// - [filtersEnabled]: the "Pick your look" screen (step 27);
 /// - [gesturesEnabled] and [autoCountdown]: hand gestures and the automatic
 ///   countdown on the camera screen;
+/// - [captureOn] / [captureServer]: photos from the camera server;
+/// - [printerMode] / [printServer]: mock or the print server;
+/// - [driveOn] / [driveServer] / [driveApiKey]: Drive upload + QR code;
 /// - the admin PIN (6 digits), stored as a salted SHA-256 hash.
 ///
 /// A missing or broken file gives the defaults (built-in theme, the
@@ -27,6 +33,12 @@ class SettingsService {
     this.defaultFilters = true,
     this.defaultGestures = true,
     this.defaultAutoCountdown = true,
+    this.defaultCapture = false,
+    this.defaultCaptureServer = 'http://photobooth-mac.local:8767',
+    this.defaultPrinterMode = PrinterMode.mock,
+    this.defaultPrintServer = 'http://localhost:8765',
+    this.defaultDriveServer = '',
+    this.defaultDriveApiKey = '',
     DateTime Function()? clock,
     Random? random,
   }) : _defaultPin = isValidPin(defaultPin) ? defaultPin : fallbackPin,
@@ -46,6 +58,12 @@ class SettingsService {
     bool defaultFilters = true,
     bool defaultGestures = true,
     bool defaultAutoCountdown = true,
+    bool defaultCapture = false,
+    String defaultCaptureServer = 'http://photobooth-mac.local:8767',
+    PrinterMode defaultPrinterMode = PrinterMode.mock,
+    String defaultPrintServer = 'http://localhost:8765',
+    String defaultDriveServer = '',
+    String defaultDriveApiKey = '',
   }) async {
     final docs = await getApplicationDocumentsDirectory();
     final service = SettingsService(
@@ -54,6 +72,12 @@ class SettingsService {
       defaultFilters: defaultFilters,
       defaultGestures: defaultGestures,
       defaultAutoCountdown: defaultAutoCountdown,
+      defaultCapture: defaultCapture,
+      defaultCaptureServer: defaultCaptureServer,
+      defaultPrinterMode: defaultPrinterMode,
+      defaultPrintServer: defaultPrintServer,
+      defaultDriveServer: defaultDriveServer,
+      defaultDriveApiKey: defaultDriveApiKey,
     );
     await service.load();
     return service;
@@ -79,6 +103,22 @@ class SettingsService {
 
   /// [autoCountdown] until the admin sets it (`--dart-define=AUTO_COUNTDOWN`).
   final bool defaultAutoCountdown;
+
+  /// [captureOn] / [captureServer] until the admin sets them
+  /// (`--dart-define=CAPTURE`, `CAPTURE_SERVER`).
+  final bool defaultCapture;
+  final String defaultCaptureServer;
+
+  /// [printerMode] / [printServer] until the admin sets them
+  /// (`--dart-define=PRINTER`, `PRINT_SERVER`).
+  final PrinterMode defaultPrinterMode;
+  final String defaultPrintServer;
+
+  /// [driveServer] / [driveApiKey] until the admin sets them
+  /// (`--dart-define=DRIVE_SERVER`, `DRIVE_API_KEY`); Drive starts on when a
+  /// server is built in.
+  final String defaultDriveServer;
+  final String defaultDriveApiKey;
   final String _defaultPin;
   final DateTime Function() _clock;
   final Random _random;
@@ -161,6 +201,122 @@ class SettingsService {
   Future<void> setAutoCountdown(bool on) async {
     _data['autoCountdown'] = on;
     await _save();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Connections
+
+  /// Whether photos come from the camera server. Saved as
+  /// `"capture": {"on": bool, "server": "http://…"}`.
+  bool get captureOn {
+    final value = _section('capture')['on'];
+    return value is bool ? value : defaultCapture;
+  }
+
+  /// The camera server's address; a missing or invalid saved one gives
+  /// [defaultCaptureServer].
+  String get captureServer =>
+      _address(_section('capture')['server'], defaultCaptureServer, 'capture');
+
+  Future<void> setCapture({required bool on, required String server}) async {
+    _checkAddress(server);
+    _data['capture'] = {'on': on, 'server': server.trim()};
+    await _save();
+  }
+
+  /// Mock (log + save the sheet) or the print server. Saved as
+  /// `"printer": {"mode": "mock"|"network", "server": "http://…"}`.
+  PrinterMode get printerMode {
+    final value = _section('printer')['mode'];
+    return PrinterMode.values.firstWhere(
+      (m) => m.name == value,
+      orElse: () => defaultPrinterMode,
+    );
+  }
+
+  String get printServer =>
+      _address(_section('printer')['server'], defaultPrintServer, 'printer');
+
+  Future<void> setPrinter({
+    required PrinterMode mode,
+    required String server,
+  }) async {
+    _checkAddress(server);
+    _data['printer'] = {'mode': mode.name, 'server': server.trim()};
+    await _save();
+  }
+
+  /// Whether sheets and GIFs are uploaded to Drive (and the QR code shown).
+  /// Saved as `"drive": {"on": bool, "server": "…", "apiKey": "…"}`; the
+  /// key is plain text, like everything in this file. Never on without a
+  /// valid server.
+  bool get driveOn {
+    final value = _section('drive')['on'];
+    final on = value is bool ? value : defaultDriveServer.isNotEmpty;
+    return on && isValidAddress(driveServer);
+  }
+
+  /// The Drive server's address ('' = none set).
+  String get driveServer {
+    final value = _section('drive')['server'];
+    if (value == null) return defaultDriveServer;
+    if (value is String && (value.isEmpty || isValidAddress(value))) {
+      return value.trim();
+    }
+    debugPrint('SettingsService: bad "drive" server address $value; ignored.');
+    return defaultDriveServer;
+  }
+
+  /// '' = no `X-Api-Key` header.
+  String get driveApiKey {
+    final value = _section('drive')['apiKey'];
+    return value is String ? value : defaultDriveApiKey;
+  }
+
+  /// [server] may be empty only while [on] is false.
+  Future<void> setDrive({
+    required bool on,
+    required String server,
+    required String apiKey,
+  }) async {
+    if (on || server.trim().isNotEmpty) _checkAddress(server);
+    _data['drive'] = {
+      'on': on,
+      'server': server.trim(),
+      'apiKey': apiKey.trim(),
+    };
+    await _save();
+  }
+
+  /// An `http`/`https` address with a host, e.g.
+  /// `http://photobooth-mac.local:8767`.
+  static bool isValidAddress(String address) {
+    final uri = Uri.tryParse(address.trim());
+    return uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
+
+  static void _checkAddress(String address) {
+    if (!isValidAddress(address)) {
+      throw ArgumentError.value(
+        address,
+        'server',
+        'Use an address like http://photobooth-mac.local:8767',
+      );
+    }
+  }
+
+  Map<String, Object?> _section(String key) {
+    final value = _data[key];
+    return value is Map<String, Object?> ? value : const {};
+  }
+
+  String _address(Object? value, String fallback, String key) {
+    if (value == null) return fallback;
+    if (value is String && isValidAddress(value)) return value.trim();
+    debugPrint('SettingsService: bad "$key" server address $value; ignored.');
+    return fallback;
   }
 
   // ---------------------------------------------------------------------------

@@ -360,6 +360,22 @@ void main() {
       expect(variants.first.image, isA<FileImage>());
     });
 
+    test('capitals in file names do not matter', () async {
+      pack('caps', {
+        'Theme.JSON': '{"name": "Caps"}',
+        'background_screens_4x3.PNG': frameImage(400, 300),
+        'Sounds/Timer.WAV': 'x',
+        'Frames/Snow.PNG': frameImage(1200, 1800),
+        'Frames/snow.JSON': sidecar(),
+      });
+      final theme = await library.load('caps');
+      expect(theme.name, 'Caps');
+      expect(theme.art.screensBackground!.variants, hasLength(1));
+      expect(theme.timerSound.toLowerCase(), endsWith('timer.wav'));
+      expect(theme.catalog.templates.single.name, 'Snow');
+      expect(theme.warnings, isEmpty);
+    });
+
     test('background_screens: its own picture; plain without one', () async {
       final dir = pack('screens', {
         'background_screens.png': frameImage(320, 180),

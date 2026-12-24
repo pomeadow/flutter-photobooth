@@ -96,6 +96,114 @@ void main() {
     });
   });
 
+  group('connections', () {
+    test('defaults come from the build settings', () async {
+      final d = await settings();
+      expect(d.captureOn, isFalse);
+      expect(d.captureServer, 'http://photobooth-mac.local:8767');
+      expect(d.printerMode, PrinterMode.mock);
+      expect(d.printServer, 'http://localhost:8765');
+      final built = SettingsService(
+        file,
+        defaultPin: '123456',
+        defaultCapture: true,
+        defaultCaptureServer: 'http://mac.local:9000',
+        defaultPrinterMode: PrinterMode.network,
+        defaultPrintServer: 'http://192.168.1.50:8765',
+      );
+      await built.load();
+      expect(built.captureOn, isTrue);
+      expect(built.captureServer, 'http://mac.local:9000');
+      expect(built.printerMode, PrinterMode.network);
+      expect(built.printServer, 'http://192.168.1.50:8765');
+    });
+
+    test('saved and read back; other keys kept', () async {
+      await (await settings()).setFiltersEnabled(false);
+      await (await settings()).setCapture(
+        on: true,
+        server: ' http://mac.local:8767 ',
+      );
+      await (await settings()).setPrinter(
+        mode: PrinterMode.network,
+        server: 'http://10.0.0.5:8765',
+      );
+      final s = await settings();
+      expect(s.captureOn, isTrue);
+      expect(s.captureServer, 'http://mac.local:8767');
+      expect(s.printerMode, PrinterMode.network);
+      expect(s.printServer, 'http://10.0.0.5:8765');
+      expect(s.filtersEnabled, isFalse);
+      final saved = jsonDecode(file.readAsStringSync());
+      expect(saved['capture'], {'on': true, 'server': 'http://mac.local:8767'});
+      expect(saved['printer'], {
+        'mode': 'network',
+        'server': 'http://10.0.0.5:8765',
+      });
+    });
+
+    test(
+      'a bad address is refused, and bad saved values give defaults',
+      () async {
+        final s = await settings();
+        for (final bad in ['', 'mac.local:8767', 'ftp://mac', 'http://']) {
+          expect(SettingsService.isValidAddress(bad), isFalse, reason: bad);
+          expect(
+            () => s.setCapture(on: true, server: bad),
+            throwsArgumentError,
+            reason: bad,
+          );
+        }
+        file.writeAsStringSync(
+          '{"capture": {"on": "yes", "server": "nope"}, '
+          '"printer": {"mode": "laser", "server": 5}}',
+        );
+        final d = await settings();
+        expect(d.captureOn, isFalse);
+        expect(d.captureServer, 'http://photobooth-mac.local:8767');
+        expect(d.printerMode, PrinterMode.mock);
+        expect(d.printServer, 'http://localhost:8765');
+      },
+    );
+  });
+
+  group('drive', () {
+    test('off without a server; on when one is built in', () async {
+      final d = await settings();
+      expect((d.driveOn, d.driveServer, d.driveApiKey), (false, '', ''));
+      final built = SettingsService(
+        file,
+        defaultPin: '123456',
+        defaultDriveServer: 'https://drive.example.com',
+        defaultDriveApiKey: 'k1',
+      );
+      await built.load();
+      expect(built.driveOn, isTrue);
+      expect(built.driveServer, 'https://drive.example.com');
+      expect(built.driveApiKey, 'k1');
+    });
+
+    test('saved and read back; off may keep an empty address', () async {
+      await (await settings()).setDrive(
+        on: true,
+        server: 'https://drive.example.com',
+        apiKey: ' k2 ',
+      );
+      var s = await settings();
+      expect(
+        (s.driveOn, s.driveServer, s.driveApiKey),
+        (true, 'https://drive.example.com', 'k2'),
+      );
+      await s.setDrive(on: false, server: '', apiKey: '');
+      s = await settings();
+      expect((s.driveOn, s.driveServer), (false, ''));
+      expect(
+        () => s.setDrive(on: true, server: '', apiKey: ''),
+        throwsArgumentError,
+      );
+    });
+  });
+
   group('theme', () {
     test('none saved = built-in', () async {
       expect((await settings()).activeTheme, isNull);

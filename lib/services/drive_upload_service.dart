@@ -110,6 +110,23 @@ class NetworkDriveUploadService implements DriveUploadService {
     );
   }
 
+  /// For the admin Test button: checks the server and the API key without
+  /// uploading anything. An upload with no file name is refused with 400
+  /// once the key is accepted, and with 401 when it isn't (the server checks
+  /// the key first). Null = both fine, else what went wrong. Never throws.
+  Future<String?> check() async {
+    try {
+      await _post(endpoint('upload', const {}));
+      return null; // not expected, but the key was accepted
+    } on DriveUploadException catch (e) {
+      if (e.message.contains('said 400')) return null;
+      if (e.message.contains('said 401')) {
+        return 'The Drive server refused the API key';
+      }
+      return e.message;
+    }
+  }
+
   DriveFolder _folderFrom(Map<String, dynamic> json) => DriveFolder(
     id: json['folderId'] as String,
     url: Uri.parse(json['folderUrl'] as String),

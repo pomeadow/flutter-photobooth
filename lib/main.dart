@@ -23,6 +23,13 @@ Future<void> main() async {
     defaultFilters: filterChoice != 'off',
     defaultGestures: gestureChoice != 'off',
     defaultAutoCountdown: autoCountdownChoice != 'off',
+    // The admin's Connections card starts as these build settings.
+    defaultCapture: captureChoice == 'on',
+    defaultCaptureServer: captureServer,
+    defaultPrinterMode: printerModeChoice,
+    defaultPrintServer: printServer,
+    defaultDriveServer: driveServer,
+    defaultDriveApiKey: driveApiKey,
   );
   final themeTimer = Stopwatch()..start();
   final themes = await ThemeLibrary.inDocuments();
@@ -62,15 +69,25 @@ Future<void> main() async {
       palette: theme.palette,
       art: theme.art,
       composer: CompositeService(),
-      // Mock (log only) by default; --dart-define=PRINTER=network sends each
-      // sheet to the print server.
-      printer: createPrinter(mockFolder: () => session.current?.folder),
+      // The admin's Connections card decides (starts as PRINTER /
+      // PRINT_SERVER: mock by default, which saves each sheet it gets).
+      printer: createPrinter(
+        settings.printerMode,
+        settings.printServer,
+        mockFolder: () => session.current?.folder,
+      ),
+      makePrinter: (mode, server) => createPrinter(
+        mode,
+        server,
+        mockFolder: () => session.current?.folder,
+      ),
       // --dart-define=GIF=off turns the guest GIF off.
       gifs: createGifService(),
       // --dart-define=FILTERS=off skips the "Pick your look" screen.
       filters: filterChoice != 'off',
-      // --dart-define=DRIVE_SERVER=http://host:8766 turns Drive upload + QR on.
-      drive: createDriveUploader(),
+      // Drive upload + QR: the admin's Connections card decides (starts as
+      // DRIVE_SERVER / DRIVE_API_KEY; off without a server).
+      makeDrive: createDriveUploader,
       gestures: gestures,
       loadGestures: () => createGestureService(camera, choice: 'on'),
       // The admin's "Auto countdown" decides (starts as AUTO_COUNTDOWN).

@@ -347,7 +347,8 @@ class TemplateCatalog {
       for (final p in images)
         if (!isPrintVersion(p)) p,
     ];
-    String key(String path) => '${_folder(path)}/${screenName(path)}';
+    String key(String path) =>
+        '${_folder(path)}/${screenName(path)}'.toLowerCase();
     final framesByKey = {for (final p in frames) key(p): p};
 
     // Print versions, by the frame they belong to. Ones without a frame are
@@ -450,7 +451,14 @@ class TemplateCatalog {
     try {
       final actual = Size(image.width.toDouble(), image.height.toDouble());
       final sizeText = '${image.width}×${image.height}';
-      final jsonPath = '${path.substring(0, path.lastIndexOf('.'))}.json';
+      final wanted = '${path.substring(0, path.lastIndexOf('.'))}.json';
+      // Capitals don't matter (`Snow.PNG` + `snow.json`); an exact name wins.
+      final jsonPath = all.contains(wanted)
+          ? wanted
+          : all.firstWhere(
+              (f) => f.toLowerCase() == wanted.toLowerCase(),
+              orElse: () => wanted,
+            );
       final jsonName = files.label(jsonPath);
 
       final FrameLayout layout;
@@ -552,6 +560,8 @@ class BundleFrameFiles extends FrameFiles {
     return manifest
         .listAssets()
         .where((p) => p.startsWith(TemplateCatalog.directory))
+        // macOS puts .DS_Store in asset folders; it's listed but can't load.
+        .where((p) => !p.split('/').last.startsWith('.'))
         .toSet();
   }
 

@@ -470,7 +470,13 @@ void main() {
 
     await tester.tap(find.text('New theme from built-in'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Spring Fair');
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      'Spring Fair',
+    );
     await tester.tap(find.text('Create'));
     // Frames during the dialog's closing animation must not throw.
     for (var i = 0; i < 10; i++) {

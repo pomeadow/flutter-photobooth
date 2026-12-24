@@ -57,6 +57,8 @@ class CameraScreen extends StatefulWidget {
     this.palms,
     this.autoStart = true,
     this.gestureCountdown = 2,
+    this.takePhoto,
+    this.flashFirst = false,
   });
 
   final CameraService camera;
@@ -92,6 +94,18 @@ class CameraScreen extends StatefulWidget {
   /// The countdown a palm starts or cuts down to (2 s). A palm only acts
   /// while more than this is left.
   final int gestureCountdown;
+
+  /// Takes each photo; null = [camera]'s own `capture()`. The shell passes
+  /// the camera server's capture (with the preview frame as fallback).
+  final Future<CapturedPhoto> Function()? takePhoto;
+
+  /// Flash and play the shutter when the photo is requested, then show
+  /// [savingNotice] until it arrives. For [takePhoto]s that take a while
+  /// after the shot (the camera server: the shutter fires at the request,
+  /// the JPEG arrives ~2 s later). False = flash once the photo is in.
+  final bool flashFirst;
+
+  static const savingNotice = 'Saving your photo…';
 
   @override
   State<CameraScreen> createState() => _CameraScreenState();
@@ -219,17 +233,23 @@ class _CameraScreenState extends State<CameraScreen> {
       _notice = null;
     });
     try {
+      if (widget.flashFirst) {
+        _shutter();
+        setState(() => _notice = CameraScreen.savingNotice);
+      }
       final CapturedPhoto photo;
       try {
-        photo = await _camera.capture();
+        photo = await (widget.takePhoto ?? _camera.capture)();
       } on CameraException {
         _retry("Oops — let's try that again");
         return;
       }
-
-      unawaited(_flash.flash());
-      unawaited(widget.sounds.stopTimer());
-      unawaited(widget.sounds.playShutter());
+      if (!mounted) return;
+      if (widget.flashFirst) {
+        setState(() => _notice = null);
+      } else {
+        _shutter();
+      }
 
       try {
         await widget.onPhoto(photo);
@@ -257,6 +277,12 @@ class _CameraScreenState extends State<CameraScreen> {
     } finally {
       if (mounted) setState(() => _capturing = false);
     }
+  }
+
+  void _shutter() {
+    unawaited(_flash.flash());
+    unawaited(widget.sounds.stopTimer());
+    unawaited(widget.sounds.playShutter());
   }
 
   void _retry(String message) {

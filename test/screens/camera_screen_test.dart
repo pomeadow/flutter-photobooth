@@ -84,6 +84,8 @@ void main() {
     void Function()? onRearm,
     int? timerSoundAt,
     int? gestureCountdown,
+    Future<CapturedPhoto> Function()? takePhoto,
+    bool flashFirst = false,
   }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
@@ -111,6 +113,8 @@ void main() {
           showCaptureButton: showCaptureButton,
           timerSoundAt: timerSoundAt ?? 3,
           gestureCountdown: gestureCountdown ?? 2,
+          takePhoto: takePhoto,
+          flashFirst: flashFirst,
         ),
       ),
     );
@@ -180,6 +184,28 @@ void main() {
       find.descendant(of: caption, matching: find.text('Test Cam')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('flashFirst: shutter at the request, "Saving" until the photo '
+      'arrives, then the next countdown', (tester) async {
+    var photo = Completer<CapturedPhoto>();
+    await pumpScreen(tester, takePhoto: () => photo.future, flashFirst: true);
+    await seconds(tester, 10);
+    await tester.pump();
+    expect(soundLog, contains('shutter.m4a play'), reason: 'at the request');
+    expect(find.text(CameraScreen.savingNotice), findsOneWidget);
+    expect(saved, isEmpty);
+    await tester.tap(find.text('Capture'));
+    await seconds(tester, 3);
+    expect(saved, isEmpty, reason: 'no second photo while waiting');
+
+    photo.complete(CapturedPhoto(Uint8List.fromList([7]), extension: 'jpg'));
+    photo = Completer<CapturedPhoto>();
+    await settleCapture(tester);
+    expect(saved, [7]);
+    expect(find.text(CameraScreen.savingNotice), findsNothing);
+    expect(find.text('Photos: 1 / 4'), findsOneWidget);
+    expect(find.text('10'), findsOneWidget, reason: 'next countdown');
   });
 
   testWidgets('timer sound at 3 s left; shutter on capture', (tester) async {
