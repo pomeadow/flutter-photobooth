@@ -5,7 +5,8 @@ import '../config/photo_filters.dart';
 
 /// [child] (a photo) seen through [filter]: its colour matrix, then its film
 /// grain on top. Instant (no compositing), so screens can preview a look.
-/// [PhotoFilter.original] returns [child] unchanged.
+/// [PhotoFilter.original] returns [child] unchanged. A look with a LUT needs
+/// its photo wrapped in `LutImage.of` as well; only the grain is added here.
 class PhotoLook extends StatelessWidget {
   const PhotoLook({super.key, required this.filter, required this.child});
 

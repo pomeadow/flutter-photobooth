@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config/photo_filters.dart';
+import '../services/lut_grader.dart';
 import '../services/sound_service.dart';
 import '../theme/app_palette.dart';
 import '../theme/theme_art.dart';
@@ -191,7 +192,7 @@ class _FilterScreenState extends State<FilterScreen> {
                 child: PhotoLook(
                   filter: _filter,
                   child: Image(
-                    image: _image(path),
+                    image: LutImage.of(_image(path), _filter),
                     fit: BoxFit.contain,
                     filterQuality: FilterQuality.medium,
                     gaplessPlayback: true,
@@ -254,7 +255,10 @@ class _FilterScreenState extends State<FilterScreen> {
                               : PhotoLook(
                                   filter: f,
                                   child: Image(
-                                    image: _image(widget.photoPaths.first),
+                                    image: LutImage.of(
+                                      _image(widget.photoPaths.first),
+                                      f,
+                                    ),
                                     fit: BoxFit.cover,
                                     filterQuality: FilterQuality.medium,
                                     gaplessPlayback: true,

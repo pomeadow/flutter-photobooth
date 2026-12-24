@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../config/photo_filters.dart';
+import '../services/lut_grader.dart';
 import '../services/sound_service.dart';
 import '../theme/app_palette.dart';
 import 'button_sound_scope.dart';
@@ -64,10 +65,13 @@ class SelectableImage extends StatelessWidget {
             child: PhotoLook(
               filter: look,
               child: Image(
-                image: ResizeImage(
-                  image,
-                  width: decodeWidth,
-                  policy: ResizeImagePolicy.fit,
+                image: LutImage.of(
+                  ResizeImage(
+                    image,
+                    width: decodeWidth,
+                    policy: ResizeImagePolicy.fit,
+                  ),
+                  look,
                 ),
                 fit: BoxFit.contain,
                 filterQuality: FilterQuality.medium,

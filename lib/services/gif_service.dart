@@ -10,6 +10,7 @@ import 'package:image/image.dart' as img;
 import '../config/film_grain.dart';
 import '../config/photo_filters.dart';
 import 'composite_service.dart';
+import 'lut_grader.dart';
 
 /// How the animated GIF is made.
 class GifOptions {
@@ -184,7 +185,11 @@ class GifService {
       // Shrink while decoding (never upscale here); keeps aspect ratio.
       targetWidth: scale < 1 ? (descriptor.width * scale).ceil() : null,
     );
-    final photo = (await codec.getNextFrame()).image;
+    var photo = (await codec.getNextFrame()).image;
+    if (await LutGrader.grade(photo, filter, seed: seed) case final graded?) {
+      photo.dispose();
+      photo = graded;
+    }
     codec.dispose();
     descriptor.dispose();
     buffer.dispose();

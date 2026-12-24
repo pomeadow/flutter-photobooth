@@ -39,8 +39,8 @@ hooks:
       # Link the OpenCV that was already built on this Mac instead of compiling
       # it again (10–15 min). See CLAUDE.md "OpenCV build cache". Remove this
       # to build from source (e.g. on another Mac). Use the absolute path to the OpenCV build in this repository, i.e uncomment and replace $PROJECT_ROOT with the absolute path to the root of this repository.
-      # macos:
-      #   opencv_dir: $PROJECT_ROOT/third_party/opencv-dartcv-4.12.0
+      macos:
+        opencv_dir: /Users/chewyan/PROJECTS/flutter-photobooth-2/flutter_photobooth/third_party/opencv-dartcv-4.12.0
 
 dev_dependencies:
   flutter_test:
@@ -54,6 +54,10 @@ flutter:
     - assets/swatches/
     - assets/ui/
     - assets/sounds/
+    - assets/luts/
+
+  shaders:
+    - shaders/hald_lut.frag
 
   fonts:
     - family: DynaPuff

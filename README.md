@@ -26,8 +26,9 @@ A Christmas event photobooth for touchscreens: a Flutter port of the Python/PySi
 2. **Camera:** a 10 s countdown before each of 4 photos (timer sound from 3 s), flash, shutter.
    **Hand gestures** (macOS, iPad): an open palm held ~1 s cuts the countdown to 2 s, with a
    gold ring filling meanwhile. The hand must fill ~15 % of the picture's height.
-3. **Pick your look** (optional): Original, Black & White, Film, Slide Film, Sepia, Warm, Cool,
-   Vintage. Applies to the photos on the print and in the GIF, not the frame.
+3. **Pick your look** (optional): Original, Black & White, Sepia, Warm, Cool, then the
+   film looks: Velvia 100, Kodachrome, Portra 400, Polaroid, Kodak T-Max. Applies to the photos on
+   the print and in the GIF, not the frame.
 4. **Choose a template:** photos tapped in print order (or **Select all**: the order taken), a
    frame, and a live preview (tap for a close-up). **Back to Looks** returns to step 3.
 5. **Print:** the number of prints (up to 10) and the guest's **name** (on-screen keyboard;
@@ -346,3 +347,21 @@ tool/flutter.sh test test --timeout 60s
 - Still asks for CocoaPods with no Podfile: delete `#include? "Pods/..."` lines from
   `macos/Flutter/Flutter-*.xcconfig` and `ios/Flutter/{Debug,Release}.xcconfig`.
 - "FlutterFramework doesn't exist": Flutter is older than 3.47.
+
+---
+
+## Credits
+
+- **Film looks:** the colour tables in `assets/luts/` come from the
+  [RawTherapee Film Simulation Collection](http://rawpedia.rawtherapee.com/Film_Simulation)
+  (2015-09-20) by Pat David, Pavlov Dmitry and Michael Ezra, licensed under
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The files are renamed, otherwise
+  unchanged. Film names are trademarks of their owners, who are not affiliated with this project.
+
+  | Look | File | Original name | Blended |
+  |---|---|---|---|
+  | Film (Velvia 100) | `fuji_velvia_100.png` | Fuji Velvia 100 Generic | 80 % |
+  | Film (Kodachrome) | `kodak_kodachrome_64.png` | Kodak Kodachrome 64 | 80 % |
+  | Film (Portra 400) | `kodak_portra_400.png` | Kodak Portra 400 2 | 80 % |
+  | Film (Polaroid) | `polaroid_px_680.png` | Polaroid PX-680 2 - | 80 % |
+  | Film (Kodak T-Max) | `kodak_tmax_3200.png` | Kodak TMAX 3200 3 Alt | 100 % |

@@ -7,7 +7,15 @@ import 'dart:ui' show ColorFilter;
 /// Matrices are row-major, as [ColorFilter.matrix] takes them: rows R, G, B,
 /// A; columns R, G, B, A and an offset in 0–255 units.
 class PhotoFilter {
-  const PhotoFilter._(this.id, this.label, this.matrix, {this.grain = 0});
+  const PhotoFilter._(
+    this.id,
+    this.label,
+    this.matrix, {
+    this.lut,
+    this.strength = 1,
+    this.grain = 0,
+    this.fineGrain = 0,
+  });
 
   /// Stable id (used as a map key and in tests).
   final String id;
@@ -15,42 +23,80 @@ class PhotoFilter {
   /// What the guest sees on the look tile.
   final String label;
 
-  /// Null = no change ([original]).
+  /// Null = no matrix ([original], or a look with a [lut]).
   final List<double>? matrix;
+
+  /// Asset of a level-12 HaldCLUT (1728×1728 PNG), applied by `LutGrader`
+  /// instead of a [matrix]; null for matrix looks.
+  final String? lut;
+
+  /// How much of the [lut] is blended in, 0–1.
+  final double strength;
 
   /// Film grain strength, 0–1 (0 = none); drawn by `FilmGrain` over the
   /// photo after the colour matrix.
   final double grain;
 
-  /// The colour filter for a `Paint` or `ColorFiltered`; null for [original].
+  /// Finer grain for a [lut] look, drawn by its shader instead of [grain]:
+  /// the typical speck, 0–255 (0 = none).
+  final double fineGrain;
+
+  /// The colour filter for a `Paint` or `ColorFiltered`; null without a
+  /// [matrix].
   ColorFilter? get colorFilter =>
       matrix == null ? null : ColorFilter.matrix(matrix!);
 
   static const original = PhotoFilter._('original', 'Original', null);
 
-  /// Faded analogue film: lifted blacks, softer contrast, a little less
-  /// colour, warm highlights and cool shadows, plus grain (`FilmGrain`; a
-  /// matrix can't add it).
-  static final film = PhotoFilter._(
-    'film',
-    'Film',
-    _chain([
-      _saturation(0.95),
-      _contrast(0.9),
-      _gainOffset(r: 1.04, b: 0.94, rOff: 8, gOff: 6, bOff: 16),
-    ]),
-    grain: 0.1,
+  /// Fuji Velvia 100 slide film: vivid and contrasty. A colour table (LUT)
+  /// from the RawTherapee Film Simulation Collection (CC BY-SA 4.0), blended
+  /// with the photo so skin keeps some of its own colour.
+  static const velvia = PhotoFilter._(
+    'velvia_100',
+    'Film (Velvia 100)',
+    null,
+    lut: 'assets/luts/fuji_velvia_100.png',
+    strength: 0.8,
+    grain: 0.05,
   );
 
-  // Slide film look
-  static final slideFilm = PhotoFilter._(
-    'slide_film',
-    'Slide Film',
-    _chain([
-      _saturation(1.35),
-      _contrast(1.25),
-      _gainOffset(r: 1.0, g: 0.97, b: 1.03, rOff: -4, gOff: -8, bOff: 0),
-    ]),
+  /// Kodak T-Max black-and-white film: true blacks, bright faces and very fine
+  /// grain; at full strength so no colour is left.
+  static const tmax = PhotoFilter._(
+    'tmax_3200',
+    'Film (Kodak T-Max)',
+    null,
+    lut: 'assets/luts/kodak_tmax_3200.png',
+    fineGrain: 3,
+  );
+
+  /// Kodak Kodachrome 64 slide film: deep reds, soft pale skin.
+  static const kodachrome = PhotoFilter._(
+    'kodachrome_64',
+    'Film (Kodachrome)',
+    null,
+    lut: 'assets/luts/kodak_kodachrome_64.png',
+    strength: 0.8,
+    grain: 0.05,
+  );
+
+  /// Kodak Portra 400 negative film: a portrait film, kind to skin.
+  static const portra = PhotoFilter._(
+    'portra_400',
+    'Film (Portra 400)',
+    null,
+    lut: 'assets/luts/kodak_portra_400.png',
+    strength: 0.8,
+    grain: 0.05,
+  );
+
+  /// Polaroid PX-680 instant film: soft and faded, with teal shadows.
+  static const polaroid = PhotoFilter._(
+    'polaroid_px_680',
+    'Film (Polaroid)',
+    null,
+    lut: 'assets/luts/polaroid_px_680.png',
+    strength: 0.8,
     grain: 0.05,
   );
 
@@ -79,28 +125,19 @@ class PhotoFilter {
     _gainOffset(r: 0.92, b: 1.1, gOff: 2, bOff: 8),
   );
 
-  /// Faded, slightly sepia-toned print.
-  static final vintage = PhotoFilter._(
-    'vintage',
-    'Vintage',
-    _chain([
-      _mix(sepia.matrix!, 0.45),
-      _saturation(0.85),
-      _contrast(0.88),
-      _gainOffset(rOff: 12, gOff: 8, bOff: 4),
-    ]),
-  );
-
-  /// Every built-in look, in the order guests see them; [original] first.
+  /// Every built-in look, in the order guests see them: [original]
+  /// first, the film looks last.
   static final List<PhotoFilter> presets = [
     original,
     blackAndWhite,
-    film,
-    slideFilm,
     sepia,
     warm,
     cool,
-    vintage,
+    velvia,
+    kodachrome,
+    portra,
+    polaroid,
+    tmax,
   ];
 
   /// The preset with [id], or [original] when unknown.
@@ -112,13 +149,6 @@ class PhotoFilter {
 }
 
 // --- matrix helpers ---------------------------------------------------------
-
-const _identity = <double>[
-  1, 0, 0, 0, 0, //
-  0, 1, 0, 0, 0, //
-  0, 0, 1, 0, 0, //
-  0, 0, 0, 1, 0,
-];
 
 // Rec. 709 luma, as CSS `saturate()` uses.
 const _lr = 0.2126, _lg = 0.7152, _lb = 0.0722;
@@ -154,11 +184,6 @@ List<double> _gainOffset({
   0, g, 0, 0, gOff, //
   0, 0, b, 0, bOff, //
   0, 0, 0, 1, 0,
-];
-
-/// [amount] of [m] blended with the identity.
-List<double> _mix(List<double> m, double amount) => [
-  for (var i = 0; i < 20; i++) _identity[i] * (1 - amount) + m[i] * amount,
 ];
 
 /// Applies [steps] in order (first step first).

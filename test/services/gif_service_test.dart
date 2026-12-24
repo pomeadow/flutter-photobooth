@@ -150,16 +150,16 @@ void main() {
     }
   });
 
-  test('Film grain: speckled frames, different in each frame', () async {
+  test('film grain: speckled frames, different in each frame', () async {
     final paths = [await photo('g1', red), await photo('g2', red)];
     final gif = img.decodeGif(
-      await gifs.create(paths, filter: PhotoFilter.film),
+      await gifs.create(paths, filter: PhotoFilter.tmax),
     )!;
     List<int> row(img.Image f) => [
       for (var x = 100; x < 200; x++) f.getPixel(x, f.height ~/ 2).r.toInt(),
     ];
     final first = row(gif.frames[0]), second = row(gif.frames[1]);
-    // Film's grain is 0.1; a plain solid photo has 1 value.
+    // A plain solid photo has 1 value.
     expect(first.toSet().length, greaterThan(2), reason: 'grain');
     expect(first, isNot(second), reason: 'a new seed per frame');
   });

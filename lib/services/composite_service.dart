@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -10,6 +12,8 @@ import 'package:flutter/services.dart';
 import '../config/film_grain.dart';
 import '../config/photo_filters.dart';
 import '../config/templates.dart';
+import 'lut_grader.dart';
+import 'photo_resize.dart';
 
 /// Builds print composites and preview strips.
 ///
@@ -72,10 +76,10 @@ class CompositeService {
       final path = photoPaths[i % photoPaths.length];
       final before = clock.elapsedMilliseconds;
       final cachedBefore = _photos.length;
-      final photo = await _photo(path, slot.width, slot.height);
+      final filter = filters[path];
+      final photo = await _photoInLook(path, slot.width, slot.height, filter);
       photosMs += clock.elapsedMilliseconds - before;
       if (_photos.length > cachedBefore) decoded++;
-      final filter = filters[path];
       final look = filter?.colorFilter;
       final rect = Rect.fromLTWH(
         slot.x.toDouble(),
@@ -170,8 +174,28 @@ class CompositeService {
     return _frames[asset] = await _decode(bytes);
   }
 
-  /// Photo decoded at roughly the size needed to cover a [slotW]×[slotH]
-  /// slot (never upscaled during decode — drawImageRect handles that).
+  /// [_photo], recoloured when [filter] is a LUT look (kept too, so switching
+  /// frames doesn't recolour it again).
+  Future<ui.Image> _photoInLook(
+    String path,
+    int slotW,
+    int slotH,
+    PhotoFilter? filter,
+  ) async {
+    if (filter?.lut == null) return _photo(path, slotW, slotH);
+    final key = '$path|${slotW}x$slotH|${filter!.id}';
+    final cached = _photos[key];
+    if (cached != null) return cached;
+    final photo = await _photo(path, slotW, slotH);
+    final graded = await LutGrader.grade(photo, filter);
+    if (graded == null) return photo;
+    return _photos[key] = graded;
+  }
+
+  /// The photo for a [slotW]×[slotH] slot: exactly that size, cropped and
+  /// lightly sharpened ([shrinkPhoto]), so it is drawn pixel for pixel. A
+  /// photo smaller than the slot is returned as it is (drawImageRect
+  /// enlarges it).
   Future<ui.Image> _photo(String path, int slotW, int slotH) async {
     final key = '$path|${slotW}x$slotH';
     final cached = _photos[key];
@@ -182,16 +206,42 @@ class CompositeService {
     final descriptor = await ui.ImageDescriptor.encoded(buffer);
     final scale = math.max(slotW / descriptor.width, slotH / descriptor.height);
     final codec = await descriptor.instantiateCodec(
+      // Twice the size needed: fast, and leaves the detail to shrinkPhoto.
       // Width only, so the decoder keeps the aspect ratio. Not upscaled.
-      targetWidth: scale < 1 ? (descriptor.width * scale).ceil() : null,
+      targetWidth: scale < 0.5 ? (descriptor.width * scale * 2).ceil() : null,
     );
     try {
-      return _photos[key] = (await codec.getNextFrame()).image;
+      final decoded = (await codec.getNextFrame()).image;
+      if (decoded.width < slotW || decoded.height < slotH) {
+        return _photos[key] = decoded;
+      }
+      try {
+        return _photos[key] = await _shrink(decoded, slotW, slotH);
+      } finally {
+        decoded.dispose();
+      }
     } finally {
       codec.dispose();
       descriptor.dispose();
       buffer.dispose();
     }
+  }
+
+  static Future<ui.Image> _shrink(ui.Image image, int w, int h) async {
+    final pixels = (await image.toByteData())!.buffer.asUint8List();
+    final width = image.width, height = image.height;
+    final small = await Isolate.run(
+      () => shrinkPhoto(pixels, width, height, w, h),
+    );
+    final done = Completer<ui.Image>();
+    ui.decodeImageFromPixels(
+      small,
+      w,
+      h,
+      ui.PixelFormat.rgba8888,
+      done.complete,
+    );
+    return done.future;
   }
 
   static Future<ui.Image> _decode(Uint8List bytes) async {

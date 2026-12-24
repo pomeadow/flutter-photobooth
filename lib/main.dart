@@ -6,6 +6,7 @@ import 'app.dart';
 import 'config/theme_pack.dart';
 import 'services/composite_service.dart';
 import 'services/kiosk_service.dart';
+import 'services/lut_grader.dart';
 import 'services/session_service.dart';
 import 'services/settings_service.dart';
 import 'services/sound_service.dart';
@@ -101,6 +102,9 @@ Future<void> main() async {
       openFolder: kiosk.canOpenFolders ? kiosk.openFolder : null,
     ),
   );
+
+  // The film looks' colour tables, while the title screen shows.
+  if (settings.filtersEnabled) unawaited(LutGrader.preload());
 
   // Full screen + screen always on, in release builds (event devices).
   // `flutter run` stays windowed; override with --dart-define=KIOSK=true.

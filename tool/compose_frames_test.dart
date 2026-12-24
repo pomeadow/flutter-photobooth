@@ -8,7 +8,7 @@
 //     [--dart-define=FRAMES=<frames folder>]   default: assets/templates
 //     [--dart-define=PHOTOS=<photo folder>]    default: the newest session
 //     [--dart-define=OUT=<output folder>]      default: build/compose_frames
-//     [--dart-define=LOOK=<look id>]           default: original (e.g. film)
+//     [--dart-define=LOOK=<look id>]           default: original (e.g. portra_400)
 //
 // Not in test/, so the normal test run skips it.
 // ignore_for_file: avoid_print

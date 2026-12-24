@@ -14,13 +14,13 @@ List<double> apply(List<double> m, List<double> rgb) => [
 ];
 
 void main() {
-  test('presets: Original first, unique ids, 20-value matrices', () {
+  test('presets: Original first, unique ids, 20-value matrices or a LUT', () {
     final presets = PhotoFilter.presets;
     expect(presets.first, PhotoFilter.original);
     expect(presets.map((f) => f.id).toSet().length, presets.length);
     expect(PhotoFilter.original.matrix, isNull);
     expect(PhotoFilter.original.colorFilter, isNull);
-    for (final f in presets.skip(1)) {
+    for (final f in presets.skip(1).where((f) => f.lut == null)) {
       expect(f.matrix, hasLength(20), reason: f.id);
       expect(f.colorFilter, isA<ColorFilter>());
       // Alpha row is untouched.
@@ -29,23 +29,19 @@ void main() {
   });
 
   test('only the film looks have grain', () {
-    final films = {PhotoFilter.film, PhotoFilter.slideFilm};
+    final films = {
+      PhotoFilter.velvia,
+      PhotoFilter.kodachrome,
+      PhotoFilter.portra,
+      PhotoFilter.polaroid,
+      PhotoFilter.tmax,
+    };
     for (final f in films) {
-      expect(f.grain, greaterThan(0), reason: f.id);
+      expect(f.grain + f.fineGrain, greaterThan(0), reason: f.id);
     }
     for (final f in PhotoFilter.presets.where((f) => !films.contains(f))) {
-      expect(f.grain, 0, reason: f.id);
+      expect(f.grain + f.fineGrain, 0, reason: f.id);
     }
-  });
-
-  test('Film lifts black and keeps white near white', () {
-    final m = PhotoFilter.film.matrix!;
-    final black = apply(m, [0, 0, 0]);
-    expect(black.every((v) => v > 10), isTrue, reason: '$black');
-    expect(black[2], greaterThan(black[0]), reason: 'cool shadows');
-    final white = apply(m, [255, 255, 255]);
-    expect(white.every((v) => v > 220), isTrue, reason: '$white');
-    expect(white[0], greaterThan(white[2]), reason: 'warm highlights');
   });
 
   test('Black & White turns colours grey', () {

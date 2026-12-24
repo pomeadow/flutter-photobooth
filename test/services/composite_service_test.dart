@@ -301,7 +301,7 @@ void main() {
       image.dispose();
     });
 
-    test('Film adds grain to the photos only', () async {
+    test('a film look adds grain to the photos only', () async {
       final template = first(FrameLayout.grid2x2);
       final paths = [
         await photo('g_red', const Size(600, 400), [red]),
@@ -311,7 +311,7 @@ void main() {
       final film = await service.compose(
         template,
         paths,
-        filters: {for (final p in paths) p: PhotoFilter.film},
+        filters: {for (final p in paths) p: PhotoFilter.tmax},
       );
       final a = await pixels(plain), b = await pixels(film);
       final s = template.slots.first;
@@ -320,7 +320,7 @@ void main() {
         for (var x = s.x + 10; x < s.x + 110; x++)
           b(x, s.y + s.height ~/ 2).toARGB32(),
       };
-      // (A plain solid photo has 1; Film's grain gives ~7 at strength 0.1.)
+      // (A plain solid photo has 1.)
       expect(row.length, greaterThan(4), reason: 'grain');
       expect(b(10, 10), a(10, 10), reason: 'frame pixel unchanged');
       plain.dispose();

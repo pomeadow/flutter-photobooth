@@ -213,21 +213,21 @@ void main() {
     test(
       'each look is encoded once; back to the same look reuses it',
       () async {
-        await guest.encode(PhotoFilter.film);
-        await guest.encode(PhotoFilter.film); // Back, same look
+        await guest.encode(PhotoFilter.warm);
+        await guest.encode(PhotoFilter.warm); // Back, same look
         await guest.encode(PhotoFilter.sepia); // Back, new look
-        await guest.encode(PhotoFilter.film); // and back again
-        expect(gifs.looks, ['film', 'sepia']);
+        await guest.encode(PhotoFilter.warm); // and back again
+        expect(gifs.looks, ['warm', 'sepia']);
         expect(guest.encodeCount, 2);
         expect(gifsIn(session), isEmpty, reason: 'nothing saved before Print');
       },
     );
 
     test('commit saves + uploads only the final look, once', () async {
-      await guest.encode(PhotoFilter.film);
+      await guest.encode(PhotoFilter.warm);
       await guest.encode(PhotoFilter.sepia);
       final gif = await guest.commit(PhotoFilter.sepia);
-      await guest.commit(PhotoFilter.film); // ignored: already committed
+      await guest.commit(PhotoFilter.warm); // ignored: already committed
 
       expect(String.fromCharCodes(gif!.bytes), 'GIF89a-sepia');
       expect(gifsIn(session), [p.basename(gif.file!.path)]);
@@ -235,11 +235,11 @@ void main() {
       expect(drive.uploads.single.text, 'GIF89a-sepia');
       expect(drive.uploads.single.name, p.basename(gif.file!.path));
       expect(drive.uploads.single.session, p.basename(session.folder.path));
-      expect(gifs.looks, ['film', 'sepia'], reason: 'no re-encode on commit');
+      expect(gifs.looks, ['warm', 'sepia'], reason: 'no re-encode on commit');
     });
 
     test('Start Over before Print → nothing saved or uploaded', () async {
-      await guest.encode(PhotoFilter.film);
+      await guest.encode(PhotoFilter.warm);
       sessions.reset();
       expect(gifsIn(session), isEmpty);
       expect(drive.uploads, isEmpty);

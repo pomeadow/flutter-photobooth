@@ -70,12 +70,12 @@ void main() {
       expect(find.text(f.label), findsOneWidget);
     }
     expect(isSelected(tester, PhotoFilter.original), isTrue);
-    expect(isSelected(tester, PhotoFilter.film), isFalse);
+    expect(isSelected(tester, PhotoFilter.warm), isFalse);
     expect(filteredPhotos(tester), 0);
     // Every tile but Original shows its look.
     expect(
       find.descendant(
-        of: look(PhotoFilter.film),
+        of: look(PhotoFilter.warm),
         matching: find.byType(ColorFiltered),
       ),
       findsOneWidget,
@@ -85,8 +85,8 @@ void main() {
 
   testWidgets('a look tile plays the select sound', (tester) async {
     await pumpScreen(tester);
-    await tester.tap(look(PhotoFilter.film));
-    await tester.tap(look(PhotoFilter.film));
+    await tester.tap(look(PhotoFilter.warm));
+    await tester.tap(look(PhotoFilter.warm));
     expect(sounds, [ButtonSound.select, ButtonSound.select]);
   });
 
@@ -94,32 +94,24 @@ void main() {
     tester,
   ) async {
     await pumpScreen(tester);
-    await tester.tap(look(PhotoFilter.film));
-    await tester.pump();
-    expect(isSelected(tester, PhotoFilter.film), isTrue);
-    expect(isSelected(tester, PhotoFilter.original), isFalse);
-    expect(filteredPhotos(tester), 4);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('look-photo-p1.jpg')),
-        matching: find.byKey(const Key('film-grain')),
-      ),
-      findsOneWidget,
-      reason: 'Film adds grain',
-    );
-
     await tester.tap(look(PhotoFilter.sepia));
     await tester.pump();
+    expect(isSelected(tester, PhotoFilter.sepia), isTrue);
+    expect(isSelected(tester, PhotoFilter.original), isFalse);
     expect(filteredPhotos(tester), 4);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('look-photo-p1.jpg')),
-        matching: find.byKey(const Key('film-grain')),
-      ),
-      findsNothing,
-      reason: 'Sepia has no grain',
+    final grain = find.descendant(
+      of: find.byKey(const ValueKey('look-photo-p1.jpg')),
+      matching: find.byKey(const Key('film-grain')),
     );
+    expect(grain, findsNothing, reason: 'Sepia has no grain');
 
+    // The film looks are further down the panel.
+    await tester.ensureVisible(look(PhotoFilter.portra));
+    await tester.tap(look(PhotoFilter.portra));
+    await tester.pump();
+    expect(grain, findsOneWidget, reason: 'film looks add grain');
+
+    await tester.ensureVisible(look(PhotoFilter.original));
     await tester.tap(look(PhotoFilter.original));
     await tester.pump();
     expect(filteredPhotos(tester), 0);
@@ -141,7 +133,7 @@ void main() {
       filters: [PhotoFilter.original, PhotoFilter.sepia],
     );
     expect(isSelected(tester, PhotoFilter.sepia), isTrue);
-    expect(look(PhotoFilter.film), findsNothing);
+    expect(look(PhotoFilter.warm), findsNothing);
     expect(filteredPhotos(tester), 4);
   });
 

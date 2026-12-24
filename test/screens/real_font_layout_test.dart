@@ -76,6 +76,7 @@ void main() {
     await pumpScreen(
       tester,
       FilterScreen(
+        filters: PhotoFilter.presets.take(8).toList(),
         photoPaths: photos,
         imageFor: image,
         onNext: (_) {},
@@ -93,7 +94,9 @@ void main() {
       find.byKey(const ValueKey('look-photo-p4.jpg')),
     );
     expect(lastPhoto.size, const Size(620, 349));
-    final tiles = [for (final f in PhotoFilter.presets) look(tester, f)];
+    final tiles = [
+      for (final f in PhotoFilter.presets.take(8)) look(tester, f),
+    ];
     expect(tiles, hasLength(8));
     expect(tiles.map((r) => r.left).toSet(), hasLength(2));
     expect(tiles.first.left, greaterThan(lastPhoto.right));
@@ -111,7 +114,7 @@ void main() {
       FilterScreen(
         photoPaths: photos,
         imageFor: image,
-        filters: [...presets, ...presets.take(3)],
+        filters: presets,
         initial: presets.last,
         onNext: (_) {},
         onStartOver: () {},

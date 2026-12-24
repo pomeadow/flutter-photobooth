@@ -276,8 +276,9 @@ void main() {
         .length;
     await pumpScreen(tester);
     expect(filtered(), 0);
-    await pumpScreen(tester, look: PhotoFilter.film);
+    await pumpScreen(tester, look: PhotoFilter.warm);
     expect(filtered(), photos.length);
+    await pumpScreen(tester, look: PhotoFilter.portra);
     expect(find.byKey(const Key('film-grain')), findsNWidgets(photos.length));
   });
 

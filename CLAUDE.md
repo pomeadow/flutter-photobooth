@@ -209,7 +209,7 @@ screen forward.
 Every step ends with this checklist:
 1. `dart format lib test test_preview`
 2. `flutter analyze`
-3. `tool/flutter.sh test test --timeout 60s`. The whole suite has been green since step 19 (160 tests at step 22e, 172 at step 22g, 180 at 23b, 194 at 23c, 211 at 23e, 223 after the first real-run fixes, 248 at step 24, 266 at step 25, 263 after installing the new frames, 262 with prints = sheets, 270 at step 26a, 290 at 26b, 301 at 26c, 329 at 26d, 336 at 26e, 339 after the corner fix, 340 after the name-dialog fix, 341 after the image-cache fix, 351 with the pack font, 360 at step 27a, 365 at 27b, 371 at 27c, 375 at 27d, 384 with the guest name, 391 with film grain, 431 with print versions and the .m4a sounds, 454 on 2026-12-19, 492 on 2026-12-21, 509 on 2026-12-22).
+3. `tool/flutter.sh test test --timeout 60s`. The whole suite has been green since step 19 (160 tests at step 22e, 172 at step 22g, 180 at 23b, 194 at 23c, 211 at 23e, 223 after the first real-run fixes, 248 at step 24, 266 at step 25, 263 after installing the new frames, 262 with prints = sheets, 270 at step 26a, 290 at 26b, 301 at 26c, 329 at 26d, 336 at 26e, 339 after the corner fix, 340 after the name-dialog fix, 341 after the image-cache fix, 351 with the pack font, 360 at step 27a, 365 at 27b, 371 at 27c, 375 at 27d, 384 with the guest name, 391 with film grain, 431 with print versions and the .m4a sounds, 454 on 2026-12-19, 492 on 2026-12-21, 509 on 2026-12-22, 512 on 2026-12-25).
 4. **No preview renders or mock-ups any more (user's request, step 19).** Check visible work by
    running the app with `flutter run -d macos`, which always uses the real camera. The existing
    `test_preview/` renders are kept but no longer extended.
@@ -2285,6 +2285,41 @@ to do:
   version the same way.
 - `BundleFrameFiles.list` skips hidden files: a bundled `.DS_Store` made "New theme from
   built-in" fail.
+
+### Sharper photos on the sheet (2026-12-24, user's request)
+- The a6400 originals were sharp; the sheet wasn't: each photo is only ~516×351 px, and the
+  engine's decode-then-resample softened it further.
+- `lib/services/photo_resize.dart` (pure Dart): `shrinkPhoto` = Lanczos shrink + centre crop to
+  the slot's exact size, then a light unsharp mask on brightness (`photoSharpness` 0.5, chosen by
+  comparing 0 / 0.5 / 0.8 on an event photo). `CompositeService._photo` decodes at 2× the slot and
+  runs it in an isolate (~60 ms a photo in plain Dart); the result is cached as before and drawn
+  pixel for pixel. Applies to the preview, the saved sheet and the print version; not the GIF.
+  Photos smaller than a slot are drawn as before.
+- Checked on real photos with `tool/compose_frames_test.dart`; a real print is pending.
+
+### Film looks from colour tables (2026-12-25, user's request)
+- **Order: the usual looks first, the film looks last** (user's decision): Original, Black & White,
+  Sepia, Warm, Cool, then five LUT looks: Film (Velvia 100) (replaces Slide Film),
+  Film (Kodachrome) (64), Film (Portra 400), Film (Polaroid) (PX-680), Film (Kodak T-Max) (3200 Alt: true blacks;
+  "3200 2" looked washed out). The old matrix "Film" and "Vintage" looks are removed (user's decision). 10 looks:
+  **8 fit on a 16:9 screen, the last 2 need a scroll (fine, user).**
+- `PhotoFilter.lut` (asset) + `strength` (0.8, T-Max 1; user's choice; Velvia 50 was tried first and darkened the booth's photos), `matrix` null.
+  `assets/luts/*.png` are level-12 HaldCLUTs (1728×1728) from the RawTherapee collection, **CC
+  BY-SA 4.0, credited in README → Credits**. Kodak Ektar 100 is the only one of another size
+  (4096, level 16); the shader reads level 12 only.
+- `shaders/hald_lut.frag`: a HaldCLUT is one run of pixels (red, then green, then blue), **not a
+  12×12 grid of square tiles**; read as tiles, mid grey turns bright green. The 8 nearest entries
+  are blended by hand.
+- `lib/services/lut_grader.dart`: `LutGrader.grade(image, filter)` returns a recoloured image, or
+  null (no LUT, or it failed: logged, and the photo is used as it is). Used by `CompositeService`
+  (cached per photo, slot size and look) and `GifService`. `LutImage.of(provider, filter)` does the
+  same for `Image` widgets (look grid and tiles, selection photos). `LutGrader.preload()` loads the
+  shader and all LUTs right after `runApp` when Colour looks is on (user's decision; ~12 MB each). `PhotoLook` only adds `grain`.
+- **T-Max has its own very fine grain** (user's choice): `PhotoFilter.fineGrain` (3 = typical speck
+  of 255), drawn in the shader, 516 specks across the photo, faint on whites. The other film looks
+  keep `FilmGrain` at 0.05.
+- Tests: `test/services/lut_grader_test.dart` (known colours), `photo_filters_test.dart`.
+  Tried on screen by the user (2026-12-25, webcam); a real print is pending.
 
 ### Test cleanup (2026-12-22, user's request)
 - Removed ~32 low-value tests: `DecorativeButton` (widget removed too), the test-only
