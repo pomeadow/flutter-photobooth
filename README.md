@@ -4,8 +4,9 @@ A Christmas event photobooth for touchscreens: a Flutter port of the Python/PySi
 `py-photobooth`. Targets: **macOS** (development), **Windows** (event kiosk), **iPad**.
 
 > **Status:** tested on macOS and the iPad (camera, hand gestures, the guest flow, themes, admin
-> screen) and on the real printers. Untested: the Windows kiosk build (camera, full screen). Design decisions: `CLAUDE.md`. Themes and frame designs:
-> [assets/README.md](assets/README.md).
+> screen), with the tethered camera through the camera server, and on the real
+> printers. Untested: the Windows kiosk build (camera, full screen). Design decisions:
+> `CLAUDE.md`. Themes and frame designs: [assets/README.md](assets/README.md).
 
 - [Guest flow](#guest-flow)
 - [Build settings](#build-settings)
@@ -25,7 +26,7 @@ A Christmas event photobooth for touchscreens: a Flutter port of the Python/PySi
 2. **Camera:** a 10 s countdown before each of 4 photos (timer sound from 3 s), flash, shutter.
    **Hand gestures** (macOS, iPad): an open palm held ~1 s cuts the countdown to 2 s, with a
    gold ring filling meanwhile. The hand must fill ~15 % of the picture's height.
-3. **Pick your look** (optional): Original, Film, Slide Film, Black & White, Sepia, Warm, Cool,
+3. **Pick your look** (optional): Original, Black & White, Film, Slide Film, Sepia, Warm, Cool,
    Vintage. Applies to the photos on the print and in the GIF, not the frame.
 4. **Choose a template:** photos tapped in print order (or **Select all**: the order taken), a
    frame, and a live preview (tap for a close-up). **Back to Looks** returns to step 3.
@@ -62,6 +63,9 @@ Passed as `--dart-define=NAME=value`; a full restart applies them.
 
 The switch, printer, camera server and Drive settings only apply until the admin changes them on
 that device.
+
+**These values are compiled into the app**, `DRIVE_API_KEY` included: anyone with the built app can
+extract them. A build without the key gets it on the device, under Admin → **Connections**.
 
 Example: `tool/flutter.sh run -d macos --dart-define=AUTO_COUNTDOWN=off`
 
@@ -132,7 +136,7 @@ Release builds start in kiosk mode; `flutter run` stays windowed.
 
 1. Build and zip (`ditto` keeps the signature; Finder's Compress doesn't):
    ```bash
-   flutter build macos --release
+   tool/flutter.sh build macos --release
    ditto -c -k --sequesterRsrc --keepParent \
      "build/macos/Build/Products/Release/flutter_photobooth.app" build/dist/Flutter-Photobooth-macOS.zip
    ```
@@ -170,7 +174,7 @@ Verified on iPadOS 26, built with Xcode 16.x.
 4. Install a **release** build:
    ```bash
    rm -rf build/ios/iphoneos
-   flutter run --release -d iPad --dart-define=DRIVE_SERVER=… --dart-define=DRIVE_API_KEY=…
+   tool/flutter.sh run --release -d <ipad-id> --dart-define=DRIVE_SERVER=… --dart-define=DRIVE_API_KEY=…
    ```
    - First time: **Settings → General → VPN & Device Management** → trust the profile.
    - Debug builds don't run on iPadOS 26 with Xcode 16 (`ptrace(PT_TRACE_ME): Operation not
@@ -178,7 +182,11 @@ Verified on iPadOS 26, built with Xcode 16.x.
    - Without `rm -rf build/ios/iphoneos`, a leftover debug build can be installed instead. Or
      install directly: `xcrun devicectl device install app --device <ipad-id>
      build/ios/Release-iphoneos/Runner.app`.
+   - `<ipad-id>`: from `flutter devices`.
    - `DRIVE_SERVER` must be reachable from the iPad (not `localhost`).
+   - Installing over the app keeps its themes, settings and sessions; deleting the app deletes
+     them. A new iPad starts empty: copy the theme folder, then set the PIN and **Connections**.
+   - GitHub releases can't install on an iPad: the app is signed per device.
 5. Allow the camera and local-network prompts.
 6. At events: **Guided Access** (Settings → Accessibility → Guided Access, with a passcode); in the
    app, triple-click the top or Home button → Start.

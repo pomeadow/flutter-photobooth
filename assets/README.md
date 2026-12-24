@@ -94,10 +94,13 @@ centres them. Backgrounds are the exception.
 | File | Where | Notes |
 |---|---|---|
 | `background.png` | Title screen, fills it | 16:9, e.g. 3840×2160. Without it: plain `background` colour |
-| `background_4x3.png` | Title screen on 4:3 screens (iPad) | Optional |
+| `background_4x3.png` | Title screen on iPads | Optional; fills the screen, cropping what doesn't fit |
 | `background_screens.png` | Camera, look, template, print and share screens | Shown whole, never cropped; see-through areas show the `background` colour. Without it: plain |
-| `background_screens_4x3.png` | The same on 4:3 screens | Optional |
+| `background_screens_4x3.png` | The same on iPads | Optional. 2880×2012 fills an 11-inch iPad (2388×1668); 4:3 leaves thin strips at the sides |
 | `instructions.png` | "How it works", centred above START | Any size, about 2× its on-screen size (e.g. 1800 wide) |
+
+The app uses whichever of the two is closest to the screen's shape. A missing or misnamed `_4x3`
+file means the 16:9 one is shown, without a warning.
 
 **Buttons** (`buttons/`, transparent PNG). A wrong *exact* size falls back to the built-in look:
 
@@ -154,7 +157,7 @@ Used when no theme replaces them. A replaced file needs a full app restart.
 |---|---|---|
 | `templates/` | The 7 `OCC-Christmas-Strips-0N-*.jpg` frames (4 photos each), each with its `.json` and a print version (`.print.jpg` + `.print.json`) | **Frames and their `.json` files only**; anything else stops frame loading |
 | `swatches/` | Frame-picker circles for the old frames: `swatch_{horizontal,vertical}_0N.png`, 120×120 | Frames without one show the frame's colour |
-| `ui/` | `instructions.png` (1800 wide); old background pictures, unused | Built-in screens are plain cream |
+| `ui/` | `instructions.png` (1800 wide); old background pictures and `start_button.png`, unused | Built-in screens are plain cream |
 | `ui/buttons/` | Empty | Built-in buttons: the drawn START ribbon, the rest plain |
 | `sounds/` | `timer.m4a`, `shutter.m4a` | No built-in tap sounds |
 | `fonts/` | DynaPuff | Drawn bold (weight 700) |

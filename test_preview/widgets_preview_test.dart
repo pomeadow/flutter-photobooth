@@ -161,7 +161,8 @@ void main() {
 
   testWidgets('step 8: selectable_image + frame_swatch', (tester) async {
     // Real camera photos from the Python repo (6000×4000 JPGs).
-    const photos = '/Users/chewyan/PROJECTS/py-photobooth/play2';
+    final photos =
+        '${Platform.environment['HOME']}/PROJECTS/py-photobooth/play2';
     // FileImage hangs on the test's fake clock, so read + shrink the photos
     // in real time first and hand the tiles in-memory images.
     final photoA = (await tester.runAsync(
@@ -227,7 +228,8 @@ void main() {
   });
 
   testWidgets('step 12: composites from real photos', (tester) async {
-    const photos = '/Users/chewyan/PROJECTS/py-photobooth/play2';
+    final photos =
+        '${Platform.environment['HOME']}/PROJECTS/py-photobooth/play2';
     final service = CompositeService();
     late List<ui.Image> shown;
     final timings = <String>[];

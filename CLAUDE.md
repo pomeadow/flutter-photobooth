@@ -5,8 +5,9 @@ This file guides Claude Code when working in this repository.
 ## Project purpose
 
 `flutter_photobooth` is a **Flutter port of an existing Python/PySide6 photobooth app** at
-`/Users/chewyan/PROJECTS/py-photobooth`. The port is in progress, built one file per step with
-user approval (see **Port progress & design decisions** below). The Python app is the
+`~/PROJECTS/py-photobooth`. All steps (0–27) are built; the
+Windows build is untested. Each step had user approval (see **Port progress & design
+decisions** below). The Python app is the
 **reference implementation**. When behavior is unclear, read the Python source; don't guess.
 
 Theme: a Christmas-themed event photobooth for a kiosk/touchscreen. It captures photos, lets
@@ -1078,7 +1079,7 @@ Every step ends with this checklist:
 
 ### Drive upload + share screen (step 22g, user's decisions)
 - **Why a backend:** the app must not ship Google credentials (release builds can be unpacked).
-  The user's separate repo **`py-drive-uploader`** (`/Users/chewyan/PROJECTS/py-drive-uploader`)
+  The user's separate repo **`py-drive-uploader`** (`~/PROJECTS/py-drive-uploader`)
   holds them and uploads for the app. Google auth, deployment and the token live there, not here.
   - Signs in with **OAuth as the user's own account** (`token.json`). A service account can't
     upload to a personal Drive (0 storage quota, verified). The scope is `drive.file`.
@@ -1314,7 +1315,6 @@ Every step ends with this checklist:
 - Tests: `test/services/camera_choice_test.dart`, plus the macOS/plugin service tests (sample
   lists, a USB webcam, a `CAMERA_NAME` override of an ignored camera, Windows names, iPad USB-C) and the caption
   test.
-- **Not run yet** (as of writing): the full test suite. See the OpenCV cache note below.
 - **OpenCV build cache:** `hooks_runner` keys each cached native build on the
   **`PATH`, `HOME` and `TMPDIR`** values (`.dart_tool/hooks_runner/dartcv4/*/dependencies.dependencies_hash_file.json`;
   the full command with its env is at the top of each entry's `stdout.txt`).
@@ -1336,7 +1336,8 @@ Every step ends with this checklist:
     `macos-x64` and `macos-arm64` (36 MB), copied from finished hook builds, plus a wrapper
     `OpenCVConfig.cmake` that picks one by `CMAKE_OSX_ARCHITECTURES`. Its README explains how to
     refresh it.
-  - `pubspec.yaml` → `hooks.user_defines.dartcv4.macos.opencv_dir` points there, so the hook only
+  - `pubspec.yaml` → `hooks.user_defines.dartcv4.macos.opencv_dir` can point there (**commented out in the
+    repo**, since the path is per machine); the hook then only
     compiles dartcv's small wrapper: **a cache miss now costs ~1 min, not 10–15**.
   - **The path must be absolute**: dartcv4 passes it to CMake unchanged, and `find_package`
     ignores a relative `OpenCV_DIR` (tested). On another Mac or checkout, change it or delete the
@@ -1673,7 +1674,7 @@ Every step ends with this checklist:
 - **Not checked on screen yet:** the whole admin flow on the Mac and iPad, Finder opening from
   the sandboxed app, and a real pack's art/background/sound.
 
-### Photo looks (step 27, in progress)
+### Photo looks (step 27, done)
 - **User's decisions (2026-12-10):** colour looks only (no overlay art), built-in presets only,
   one look for the whole session for now (per-photo later), a **separate Look screen between
   the camera and selection** so the GIF can be made with the look, an **admin on/off switch**
@@ -1681,10 +1682,10 @@ Every step ends with this checklist:
   screen. The GIF is encoded per look and **saved + uploaded once, at Print**, so only the final
   look's GIF lands on disk/Drive.
 - **27a — done:** `lib/config/photo_filters.dart`: `PhotoFilter(id, label, matrix)` with
-  `colorFilter`, `byId`, and `presets` = Original, Film, Black & White, Sepia, Warm, Cool,
-  Vintage. Built from small matrix helpers (saturation, contrast, gain/offset, mix, chain).
-  Film = saturation 0.8 → contrast 0.85 → warm-highlight/cool-shadow gain + offset (lifted
-  blacks); no grain (a matrix can't do it).
+  `colorFilter`, `byId`, and `presets` = Original, Black & White, Film, Slide Film, Sepia, Warm,
+  Cool, Vintage. Built from small matrix helpers (saturation, contrast, gain/offset, mix, chain).
+  Film = saturation 0.95 → contrast 0.9 → warm-highlight/cool-shadow gain + offset (lifted
+  blacks), plus grain (`FilmGrain`).
   - `CompositeService.compose(..., filters: Map<path, PhotoFilter>)`: the look goes on the
     **photo** paint only; the frame and background never change. Keyed by path, so per-photo is
     a UI-only change later. The decoded-photo cache is unaffected.
@@ -1743,10 +1744,10 @@ Every step ends with this checklist:
   - The selection screen's photo tiles showed the plain photos. `SelectionScreen(look:)` /
     `SelectableImage(look:)` now show them through the look (the strip preview already had it).
   - "Film doesn't look grainy enough": **`lib/config/film_grain.dart`** adds grain.
-    `FilmGrain.texture` is a 256×256 grey noise tile (fixed seed, made once with
+    `FilmGrain.texture` is a 512×768 image of white and black specks (fixed seed, made once with
     `toImageSync`), and `FilmGrain.paint(canvas, rect, strength, seed:)` draws it over a photo
-    with `BlendMode.overlay`. The grain size follows the photo (~320 grains across), so the
-    print, the GIF and the screens match. `PhotoFilter.grain` (0 = none) is **0.20 for Film** (was 0.35);
+    with normal blending (a tiled overlay took ~150 ms a frame on an Intel Mac). The grain size follows the photo (~320 grains across), so the
+    print, the GIF and the screens match. `PhotoFilter.grain` (0 = none) is **0.1 for Film, 0.05 for Slide Film**;
     the other looks have none. The composite seeds the grain per slot and the GIF per frame (so
     it shimmers).
   - `lib/widgets/photo_look.dart`: `PhotoLook(filter, child)` = `ColorFiltered` + a grain
@@ -1754,13 +1755,13 @@ Every step ends with this checklist:
   - Tests: `film_grain_test.dart` (3), Film grain in the composite and GIF tests, the Look
     screen and selection tile tests, `only Film has grain`.
   - **Slide Film (2026-12-19, added by the user):** `PhotoFilter.slideFilm` (`slide_film`,
-    after Film): saturation 1.1, contrast 1.1, a slight warm gain and `bOff: -5`, grain 0.20.
+    after Film): saturation 1.35, contrast 1.25, slightly less green, grain 0.05.
     Tests: "only the film looks have grain", labels. 8 look tiles still fit on one line
     (8 × 150 + 7 × 16 = 1312 of ~1350 px); a 9th would wrap.
 - **User's on-screen checklist (pending)**, run with `tool/flutter.sh run -d macos`:
   - [ ] After the 4th photo, "Pick your look" opens; the 4 photos and 7 tiles fit, labels are readable.
   - [ ] Tapping a tile changes all 4 photos at once; the gold ring moves.
-  - [ ] Film looks right (faded, warm highlights / cool shadows, grain at 0.20); the grain
+  - [ ] Film looks right (faded, warm highlights / cool shadows, grain at 0.1); the grain
         shows on the Look screen, the selection tiles and preview, the print and the GIF.
   - [ ] The selection screen's photo tiles show the look.
   - [ ] The other looks: B&W, Sepia, Warm, Cool and Vintage are all distinct and pleasant.
@@ -1808,7 +1809,7 @@ Every step ends with this checklist:
   (user's choice).
 - **Layout rule (user's decision): every theme picture is trimmed; the app only centres and
   scales it.** The title screen has one `TitleScreen.margin` (40) around the picture (canvas
-  edges and START) and START at `startBottom` (80) from the bottom; the picture is
+  edges and START) and START at `startBottom` (40; was 80) from the bottom; the picture is
   contain-fitted and centred in that area (1840×800 at 1920×1080, so about 1170×800 for the
   built-in one). No per-picture padding. `assets/README.md` → Themes states the rule for pack authors.
 - **The tree art was removed from START (user's request, "so the scale can change"):**
@@ -2201,22 +2202,22 @@ Every step ends with this checklist:
 **Step 22 candidates.** These are open items collected in earlier steps; the user decides which
 to do:
 - ~~Printer choice~~ **done (22e):** a network hand-off to the user's separate print server
-  (`PRINTER=network`). The server wrapper is outside this repo and still to be written.
+  (`PRINTER=network`). The server is outside this repo; tested with the real printers (2026-12-22).
 - ~~Camera settings~~ **done:** automatic external-first camera choice + `CAMERA_NAME`
   (see "Camera selection"). The resolution is still the `CameraConfig` default (1080).
 - ~~Kiosk mode~~ **done (22a)**; the **mouse pointer is hidden in kiosk mode (22e)**, natively
   via `setCursorHidden` on the kiosk channel (macOS `NSCursor.hide/unhide`, balanced; Windows
   the `ShowCursor` counter, restored in `OnDestroy`).
-- **iPad:** ~~landscape lock~~ done (22a). The iPad build is still untried, and iPadOS 18+
-  devices need Xcode 16.
+- **iPad:** ~~landscape lock~~ done (22a). The iPad build works (step 22g); it needs
+  Xcode 16.
 - ~~App identity~~ **decided** (see "App name").
 - **Camera recovery:** a way to restart the camera after "Camera problem" (now only Back).
 - **Session retention:** photos accumulate forever. Decide on cleanup or privacy.
 - ~~GIF in the guest flow~~ **done (22c/22d)**.
 - ~~QR code / Google Drive upload~~ **done (22g)**. Android `INTERNET` permission still open.
 - GIF style: **normal loop** (user's decision, 22e; boomerang stays off).
-- **Verify on real hardware:** the Mac camera (first `flutter run`), the Windows camera and
-  SELPHY, and the iPad.
+- **Verify on real hardware:** the Windows build (camera, kiosk mode). The Mac, the iPad and the
+  printers are done.
 
 ### Remote capture + admin Connections (2026-12-22, user's decision)
 - **Setup:** the Sony a6400 goes over USB to a Mac running **`~/PROJECTS/py-capture-server`**
@@ -2271,7 +2272,8 @@ to do:
     a 503 after `CAPTURE_TIMEOUT` (4.5 s; the app gives up at 6 s), and at once while an earlier
     one is stuck. No shutter for a request already given up on. Checked with a fake camera
     only; the a6400 check is pending.
-- **Open:** the same setup with the Cam Link on the iPad (not confirmed). Photos are 3:2 unless
+- **On the iPad (2026-12-23):** a session's photo came from the a6400 through the server
+  (3000×2000, camera model in the file). Not confirmed: whether the Cam Link was its preview. Photos are 3:2 unless
   the camera is set to 16:9; the preview is 16:9.
 
 ### Theme file names: capitals don't matter (2026-12-24, user's request)
@@ -2298,5 +2300,5 @@ to do:
 
 - The photos being printed are slightly outside of the boundaries: **frames get a `Name.print.png` version with the margins drawn in (2026-12-17)**; real printers tested by the user (2026-12-22)
 - Adding hand gestures to capture (step 23: tested on macOS and the iPad, 2026-12-22, camera included; Windows pending)
-- Improving sharpness of the photo: **caused by the video capture card in the current setup (user, 2026-12-19)**, not the app. **Remote capture (2026-12-22)** takes the photo with the tethered camera instead: **working on the Mac (user, 2026-12-23)**; see "Remote capture"
+- Improving sharpness of the photo: **caused by the video capture card in the current setup (user, 2026-12-19)**, not the app. **Remote capture (2026-12-22)** takes the photo with the tethered camera instead: **working on the Mac and the iPad (2026-12-23)**; see "Remote capture"
 - Smoothen the animations/ sounds
